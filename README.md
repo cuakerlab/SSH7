@@ -23,6 +23,8 @@
 一个专门用来连服务器的桌面客户端。打开就能连、连上就能干活，
 终端、文件、传东西在同一个窗口里，不用来回切换。
 
+<img src="docs/screenshots/01-hosts.png" width="880" alt="SSH7 主界面：左侧是分组好的主机列表，右侧是空状态" />
+
 ## 它能做什么
 
 ### 连接
@@ -58,6 +60,8 @@
 - **字号与界面缩放随手调** —— 终端字号 9~24px、界面缩放 85%~130%，快捷键随时加减
 - **快捷键不抢戏** —— 除字号快捷键外，其余按键原样交给远端程序
 
+<img src="docs/screenshots/02-terminal.png" width="880" alt="SSH7 终端会话：标签上显示主机名和远端当前目录" />
+
 ### 文件
 
 - **文件管理** —— 浏览远端目录、新建目录、上传、下载、递归删除
@@ -65,6 +69,8 @@
 - **面板跟着终端走** —— 终端里 `cd` 到哪，文件面板跟到哪；自己翻目录不会被拽回，一键跳回
 - **面板宽度可拖** —— 拖左边缘拉宽看全文件名，最宽占屏幕一半，宽度会记住
 - **传完就收** —— 进度条成功后 3 秒自动消失；失败的留着让你看清原因
+
+<img src="docs/screenshots/03-files.png" width="880" alt="SSH7 文件面板：右边列出远端目录，和终端共用一扇窗口" />
 
 ### 安全
 
@@ -95,7 +101,7 @@
 
 ### macOS
 
-下载 [Releases](https://github.com/chuaker7/SSH7/releases) 里的 `.dmg`，拖入「应用程序」。
+下载 [Releases](https://github.com/ChuakerLab/SSH7/releases) 里的 `.dmg`，拖入「应用程序」。
 
 | 文件 | 适用机器 |
 |---|---|
@@ -107,7 +113,7 @@
 
 ### Windows
 
-下载 [Releases](https://github.com/chuaker7/SSH7/releases) 里的 `-setup.exe`，双击安装。
+下载 [Releases](https://github.com/ChuakerLab/SSH7/releases) 里的 `-setup.exe`，双击安装。
 
 | 文件 | 适用机器 |
 |---|---|
@@ -149,7 +155,7 @@
 需要 [Rust](https://rustup.rs/) 1.82+、Node.js 20+。
 
 ```bash
-git clone https://github.com/chuaker7/SSH7.git
+git clone https://github.com/ChuakerLab/SSH7.git
 cd SSH7
 npm install
 
