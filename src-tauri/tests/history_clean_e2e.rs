@@ -17,9 +17,9 @@
 //!
 //! ```sh
 //! cd src-tauri
-//! SSH7_E2E_HOST=10.0.80.4 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
+//! SSH7_E2E_HOST=192.0.2.10 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
 //! SSH7_E2E_HOST_ID=01a20ce2-32ab-7184-8683-2eec1f61bfa0 \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuaker7.ssh7" \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
 //! cargo test --test history_clean_e2e -- --ignored --nocapture --test-threads=1
 //! ```
 
@@ -59,7 +59,7 @@ async fn collect(read_half: &mut russh::ChannelReadHalf, dur: Duration) -> Strin
 #[tokio::test]
 #[ignore = "需要真实服务器"]
 async fn hook_install_leaves_no_trace_in_remote_history() {
-    let host = env_or("SSH7_E2E_HOST", "10.0.80.4");
+    let host = env_or("SSH7_E2E_HOST", "192.0.2.10");
     let port: u16 = env_or("SSH7_E2E_PORT", "22").parse().unwrap();
     let user = env_or("SSH7_E2E_USER", "root");
     let dir = std::env::var("SSH7_E2E_APP_CONFIG_DIR")
@@ -176,7 +176,7 @@ async fn hook_install_leaves_no_trace_in_remote_history() {
 #[tokio::test]
 #[ignore = "需要真实服务器"]
 async fn cwd_tracking_still_works_after_history_cleanup() {
-    let host = env_or("SSH7_E2E_HOST", "10.0.80.4");
+    let host = env_or("SSH7_E2E_HOST", "192.0.2.10");
     let port: u16 = env_or("SSH7_E2E_PORT", "22").parse().unwrap();
     let user = env_or("SSH7_E2E_USER", "root");
     let dir = std::env::var("SSH7_E2E_APP_CONFIG_DIR")

@@ -4,11 +4,11 @@
 //!
 //! ```sh
 //! cd src-tauri
-//! SSH7_E2E_HOST=10.0.80.4 \
+//! SSH7_E2E_HOST=192.0.2.10 \
 //! SSH7_E2E_PORT=22 \
 //! SSH7_E2E_USER=root \
 //! SSH7_E2E_HOST_ID=01a20ce2-32ab-7184-8683-2eec1f61bfa0 \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuaker7.ssh7" \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
 //! cargo test --test sftp_e2e -- --ignored --nocapture
 //! ```
 //!
@@ -96,7 +96,7 @@ fn credential() -> Option<Credential> {
 
 /// 建立一条带 SFTP 子系统的真实连接。
 async fn connect_sftp() -> (Arc<SftpClient>, String) {
-    let host = env_or("SSH7_E2E_HOST", "10.0.80.4");
+    let host = env_or("SSH7_E2E_HOST", "192.0.2.10");
     let port: u16 = env_or("SSH7_E2E_PORT", "22").parse().expect("端口号");
     let user = env_or("SSH7_E2E_USER", "root");
 

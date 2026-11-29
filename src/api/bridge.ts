@@ -29,7 +29,7 @@ import type {
 } from './types'
 
 /** SSH7 的公开仓库地址。 */
-export const REPO_URL = 'https://github.com/chuaker7/SSH7'
+export const REPO_URL = 'https://github.com/ChuakerLab/SSH7'
 
 /**
  * 用系统默认浏览器打开外部链接。

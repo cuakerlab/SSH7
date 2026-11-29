@@ -1,13 +1,13 @@
 {
   "name": "ssh7",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.9.1",
   "type": "module",
   "description": "SSH7 — 简洁酷炫的跨平台 SSH 客户端",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chuaker7/SSH7"
+    "url": "https://github.com/ChuakerLab/SSH7"
   },
   "scripts": {
     "dev": "vite",

@@ -2,8 +2,8 @@
 //!
 //! 用法：
 //! ```sh
-//! SSH7_E2E_HOST=10.0.80.4 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuaker7.ssh7" \
+//! SSH7_E2E_HOST=192.0.2.10 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
 //! cargo run --example connect_timing
 //! ```
 
@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let host = std::env::var("SSH7_E2E_HOST").unwrap_or_else(|_| "10.0.80.4".into());
+    let host = std::env::var("SSH7_E2E_HOST").unwrap_or_else(|_| "192.0.2.10".into());
     let port: u16 = std::env::var("SSH7_E2E_PORT")
         .ok()
         .and_then(|v| v.parse().ok())

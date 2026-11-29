@@ -4,7 +4,7 @@
 //!
 //! ```sh
 //! cd src-tauri
-//! SSH7_E2E_HOST=10.0.80.4 \
+//! SSH7_E2E_HOST=192.0.2.10 \
 //! SSH7_E2E_PORT=22 \
 //! SSH7_E2E_USER=ssh7t \
 //! SSH7_E2E_PASSWORD_FILE=/tmp/ssh7_test_pw.txt \
@@ -87,7 +87,7 @@ async fn credential_from_vault_authenticates_against_real_server() {
     let dir = temp_dir("connect");
     let store = SecretStore::new(&dir);
 
-    let host = env_or("SSH7_E2E_HOST", "10.0.80.4");
+    let host = env_or("SSH7_E2E_HOST", "192.0.2.10");
     let port: u16 = env_or("SSH7_E2E_PORT", "22").parse().expect("端口号");
     let user = env_or("SSH7_E2E_USER", "root");
 
@@ -125,7 +125,7 @@ async fn credential_from_vault_authenticates_against_real_server() {
 /// 用 `SSH7_E2E_APP_CONFIG_DIR` 指向应用配置目录即可，例如：
 ///
 /// ```sh
-/// SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuaker7.ssh7" \
+/// SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
 /// cargo test --test credential_e2e -- --ignored --nocapture
 /// ```
 #[test]

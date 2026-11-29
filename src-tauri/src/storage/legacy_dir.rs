@@ -13,7 +13,8 @@
 //!
 //! - `com.igigi.ssh7` —— 早期开发阶段；
 //! - `com.alishiguang.ssh7` —— GitHub 账号还是 `alishiguang` 的时候；
-//! - `com.chuaker7.ssh7` —— 现在（跟着 GitHub 账号 `chuaker7`）。
+//! - `com.chuaker7.ssh7` —— GitHub 账号叫 `chuaker7` 的时候；
+//! - `com.chuakerlab.ssh7` —— 现在（跟着 GitHub 账号 `ChuakerLab`）。
 //!
 //! 包名一变，数据目录就换一个。**不迁移的话，用户升级后会发现主机列表和
 //! 凭据库「凭空消失」**（其实还躺在旧目录里）。
@@ -39,7 +40,11 @@ use std::path::{Path, PathBuf};
 ///
 /// 排在前面的是「更接近当前版本」的旧包名 —— 多个旧目录同时存在时，
 /// 优先认领数据更全的那一个。
-pub const LEGACY_IDENTIFIERS: &[&str] = &["com.alishiguang.ssh7", "com.igigi.ssh7"];
+pub const LEGACY_IDENTIFIERS: &[&str] = &[
+    "com.chuaker7.ssh7",
+    "com.alishiguang.ssh7",
+    "com.igigi.ssh7",
+];
 
 /// 迁移结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +156,7 @@ mod tests {
     }
 
     fn new_dir_of(root: &Path) -> PathBuf {
-        root.join("com.chuaker7.ssh7")
+        root.join("com.chuakerlab.ssh7")
     }
 
     fn legacy_dir_of(root: &Path, identifier: &str) -> PathBuf {
@@ -176,6 +181,33 @@ mod tests {
             }
         );
 
+        assert!(!legacy_dir.exists(), "旧目录应该被搬空了");
+        assert!(new_dir.join("hosts.json").exists());
+        assert!(new_dir.join("vault.bin").exists());
+        assert!(new_dir.join("vault.key").exists());
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 上一个账号名留下的目录（`com.chuaker7.ssh7`）也要能认出来 ——
+    /// 账号改名换了包名，用户的数据就躺在那个目录里。
+    #[test]
+    fn moves_previous_account_package_name() {
+        let root = temp_root("chuaker7");
+        let new_dir = new_dir_of(&root);
+        let legacy_dir = legacy_dir_of(&root, "com.chuaker7.ssh7");
+
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        std::fs::write(legacy_dir.join("hosts.json"), b"{\"hosts\":[]}").unwrap();
+        std::fs::write(legacy_dir.join("vault.bin"), b"cipher").unwrap();
+        std::fs::write(legacy_dir.join("vault.key"), b"0123456789abcdef").unwrap();
+
+        assert_eq!(
+            migrate_legacy_config_dir(&new_dir).unwrap(),
+            Migration::Moved {
+                from: "com.chuaker7.ssh7"
+            }
+        );
         assert!(!legacy_dir.exists(), "旧目录应该被搬空了");
         assert!(new_dir.join("hosts.json").exists());
         assert!(new_dir.join("vault.bin").exists());
@@ -213,9 +245,12 @@ mod tests {
     fn claims_the_newer_legacy_dir_and_leaves_the_older_one() {
         let root = temp_root("both");
         let new_dir = new_dir_of(&root);
+        let newest = legacy_dir_of(&root, "com.chuaker7.ssh7");
         let newer = legacy_dir_of(&root, "com.alishiguang.ssh7");
         let older = legacy_dir_of(&root, "com.igigi.ssh7");
 
+        std::fs::create_dir_all(&newest).unwrap();
+        std::fs::write(newest.join("hosts.json"), b"NEWEST").unwrap();
         std::fs::create_dir_all(&newer).unwrap();
         std::fs::write(newer.join("hosts.json"), b"NEWER").unwrap();
         std::fs::create_dir_all(&older).unwrap();
@@ -224,13 +259,14 @@ mod tests {
         assert_eq!(
             migrate_legacy_config_dir(&new_dir).unwrap(),
             Migration::Moved {
-                from: "com.alishiguang.ssh7"
+                from: "com.chuaker7.ssh7"
             }
         );
         assert_eq!(
             std::fs::read_to_string(new_dir.join("hosts.json")).unwrap(),
-            "NEWER"
+            "NEWEST"
         );
+        assert!(newer.exists(), "更旧的旧目录应该原样留着，不能合并也不能删");
         assert!(older.exists(), "更旧的旧目录应该原样留着，不能合并也不能删");
 
         std::fs::remove_dir_all(&root).ok();

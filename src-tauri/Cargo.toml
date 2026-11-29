@@ -1,12 +1,12 @@
 [package]
 name = "ssh7"
-version = "1.9.0"
+version = "1.9.1"
 description = "SSH7 — 简洁酷炫的跨平台 SSH 客户端"
-authors = ["chuaker7"]
+authors = ["ChuakerLab"]
 edition = "2021"
 rust-version = "1.82"
 license = "MIT"
-repository = "https://github.com/chuaker7/SSH7"
+repository = "https://github.com/ChuakerLab/SSH7"
 
 [lib]
 name = "ssh7_lib"
