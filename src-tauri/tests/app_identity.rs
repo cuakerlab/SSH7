@@ -17,7 +17,7 @@ use std::path::PathBuf;
 const EXPECTED_IDENTIFIER: &str = "com.chuakerlab.ssh7";
 
 /// 当前的 GitHub 账号。
-const EXPECTED_OWNER: &str = "ChuakerLab";
+const EXPECTED_OWNER: &str = "cuakerlab";
 
 /// 前端里仓库地址的定义处。
 const BRIDGE_FILE: &str = "../src/api/bridge.ts";

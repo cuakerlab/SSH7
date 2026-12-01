@@ -85,7 +85,7 @@ export default function EmptyState({
             onClick={() => void openExternal(REPO_URL)}
             title={REPO_URL}
           >
-            GITHUB.COM/CHUAKERLAB/SSH7
+            GITHUB.COM/CUAKERLAB/SSH7
           </button>
         </div>
       </div>

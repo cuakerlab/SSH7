@@ -14,7 +14,7 @@
 //! - `com.igigi.ssh7` —— 早期开发阶段；
 //! - `com.alishiguang.ssh7` —— GitHub 账号还是 `alishiguang` 的时候；
 //! - `com.chuaker7.ssh7` —— GitHub 账号叫 `chuaker7` 的时候；
-//! - `com.chuakerlab.ssh7` —— 现在（跟着 GitHub 账号 `ChuakerLab`）。
+//! - `com.chuakerlab.ssh7` —— 现在（GitHub 账号已更名为 `cuakerlab`，但包名保持不变，避免数据目录二次搬家）。
 //!
 //! 包名一变，数据目录就换一个。**不迁移的话，用户升级后会发现主机列表和
 //! 凭据库「凭空消失」**（其实还躺在旧目录里）。

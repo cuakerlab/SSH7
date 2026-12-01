@@ -101,7 +101,7 @@
 
 ### macOS
 
-下载 [Releases](https://github.com/ChuakerLab/SSH7/releases) 里的 `.dmg`，拖入「应用程序」。
+下载 [Releases](https://github.com/cuakerlab/SSH7/releases) 里的 `.dmg`，拖入「应用程序」。
 
 | 文件 | 适用机器 |
 |---|---|
@@ -113,7 +113,7 @@
 
 ### Windows
 
-下载 [Releases](https://github.com/ChuakerLab/SSH7/releases) 里的 `-setup.exe`，双击安装。
+下载 [Releases](https://github.com/cuakerlab/SSH7/releases) 里的 `-setup.exe`，双击安装。
 
 | 文件 | 适用机器 |
 |---|---|
@@ -155,7 +155,7 @@
 需要 [Rust](https://rustup.rs/) 1.82+、Node.js 20+。
 
 ```bash
-git clone https://github.com/ChuakerLab/SSH7.git
+git clone https://github.com/cuakerlab/SSH7.git
 cd SSH7
 npm install
 
