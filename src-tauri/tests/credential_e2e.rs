@@ -125,7 +125,7 @@ async fn credential_from_vault_authenticates_against_real_server() {
 /// 用 `SSH7_E2E_APP_CONFIG_DIR` 指向应用配置目录即可，例如：
 ///
 /// ```sh
-/// SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
+/// SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.cuakerlab.ssh7" \
 /// cargo test --test credential_e2e -- --ignored --nocapture
 /// ```
 #[test]
