@@ -99,3 +99,34 @@ describe('传输提示', () => {
     expect(useTransfers.getState().transfers[0].origin).toBe('terminal')
   })
 })
+
+describe('传输速度', () => {
+  it('第一次事件没有参照点，速度暂缺', () => {
+    startOne()
+    useTransfers.getState().progress('t1', 50, 1000, 5)
+
+    expect(useTransfers.getState().transfers[0].bytesPerSec).toBeUndefined()
+  })
+
+  it('两次事件之间算出速度', () => {
+    startOne()
+    useTransfers.getState().progress('t1', 50, 1000, 5)
+    vi.advanceTimersByTime(1000)
+    useTransfers.getState().progress('t1', 150, 1000, 15)
+
+    // (150-50) 字节 / 1 秒 = 100 B/s
+    expect(useTransfers.getState().transfers[0].bytesPerSec).toBeCloseTo(100, 5)
+  })
+
+  it('速度做了平滑，不会忽快忽慢', () => {
+    startOne()
+    useTransfers.getState().progress('t1', 50, 1000, 5)
+    vi.advanceTimersByTime(1000)
+    useTransfers.getState().progress('t1', 150, 1000, 15) // 100 B/s
+    vi.advanceTimersByTime(1000)
+    useTransfers.getState().progress('t1', 450, 1000, 45) // 300 B/s
+
+    // 平滑后 = 100×0.7 + 300×0.3 = 160
+    expect(useTransfers.getState().transfers[0].bytesPerSec).toBeCloseTo(160, 5)
+  })
+})
