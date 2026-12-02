@@ -8,7 +8,7 @@ export const TERMINAL_FONT_DEFAULT = 12.5
 
 /** 界面缩放的取值范围。 */
 export const UI_SCALE_MIN = 0.85
-export const UI_SCALE_MAX = 1.3
+export const UI_SCALE_MAX = 1.5
 export const UI_SCALE_DEFAULT = 1
 
 /** 文件面板宽度的取值范围（px）。 */

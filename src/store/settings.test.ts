@@ -62,7 +62,9 @@ describe('界面缩放', () => {
     expect(useSettings.getState().uiScale).toBe(1)
   })
 
-  it('范围被夹取在 85%~130%', () => {
+  it('范围被夹取在 85%~150%', () => {
+    expect(UI_SCALE_MAX).toBe(1.5)
+
     useSettings.getState().setUiScale(2)
     expect(useSettings.getState().uiScale).toBe(UI_SCALE_MAX)
 

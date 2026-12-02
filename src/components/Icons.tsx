@@ -5,6 +5,8 @@
  * 因此图标颜色永远跟随所在文本的语义色，不需要额外的 class。
  */
 
+import { iconSize } from '../lib/iconSize'
+
 export type IconName =
   | 'plus'
   | 'minus'
@@ -173,11 +175,12 @@ export function Icon({
   size?: number
   className?: string
 }) {
+  // 尺寸走 CSS 变量 —— 界面缩放一变，图标自己就跟着变。
+  const box = iconSize(size)
   return (
     <svg
       className={className}
-      width={size}
-      height={size}
+      style={{ width: box, height: box }}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
