@@ -443,6 +443,62 @@
   border-top: 1px solid var(--line);
 }
 
+/* ── 底部状态条 ───────────────────────────────
+   常驻、只读。它只说「现在是什么情况」，不提供任何操作。
+   高度与侧边栏底栏（.sidebar-foot）齐平：同样的上下内边距、
+   同样的字号。                                        */
+
+.status-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--cream-2);
+  background: var(--ink-850);
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  /* 只读：不吃点击，也不参与选中文本。 */
+  user-select: none;
+  pointer-events: none;
+}
+
+.status-bar-seg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 段与段之间一条竖线 */
+.status-bar-seg + .status-bar-seg {
+  padding-left: 10px;
+  border-left: 1px solid var(--line-soft);
+}
+
+/* 右段顶到最右 */
+.status-bar-right {
+  margin-left: auto;
+}
+
+.status-bar-state {
+  color: var(--cream);
+}
+
+.status-bar-meta {
+  color: var(--cream-2);
+}
+
+.status-bar-cwd {
+  color: var(--cream-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 42ch;
+}
+
 /* ── 状态点 ───────────────────────────────── */
 
 .status-dot {

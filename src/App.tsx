@@ -19,6 +19,7 @@ import SessionOverlay from './components/SessionOverlay'
 import SessionTabs from './components/SessionTabs'
 import SettingsPanel from './components/SettingsPanel'
 import Sidebar from './components/Sidebar'
+import StatusBar from './components/StatusBar'
 import TerminalView from './components/TerminalView'
 import Toasts from './components/Toasts'
 import { useDrop } from './store/drop'
@@ -281,6 +282,9 @@ export default function App() {
       authType: info.authType,
       hostId: info.hostId,
       privateKeyPath: req.privateKeyPath,
+      // 状态条要的两样：后端量的建连耗时，和连接建立的时刻。
+      handshakeMs: info.handshakeMs,
+      connectedAt: Date.now(),
     }
   }, [])
 
@@ -839,6 +843,8 @@ export default function App() {
               ))
             )}
           </div>
+
+          <StatusBar />
         </main>
 
         {filePanelOpen && activeSession && activeSession.status === 'connected' && (
