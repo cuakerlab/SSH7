@@ -188,6 +188,17 @@ export const sftpApi = {
   pickUploadFolder: () => call<string | null>('sftp_pick_upload_folder'),
 }
 
+/* ── 本机 ───────────────────────────────────────────── */
+
+export const localApi = {
+  /**
+   * 拉起本机的终端程序。
+   *
+   * 命令在 Rust 侧实现 —— 前端没有任何执行任意命令的能力。
+   */
+  openTerminal: () => call<void>('open_local_terminal'),
+}
+
 /* ── 窗口 ───────────────────────────────────────────── */
 
 export const windowApi = {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
-import { events, sessionApi, windowApi } from './api/bridge'
+import { events, localApi, sessionApi, windowApi } from './api/bridge'
 import type {
   AppErrorPayload,
   ConnectRequest,
@@ -521,6 +521,21 @@ export default function App() {
     [setActive, push, reportError],
   )
 
+  /* ── 本机终端 ───────────────────────────────── */
+  /**
+   * 拉起本机的终端程序。
+   *
+   * 失败时用统一的错误提示报出来 —— Rust 侧给的消息已经是人话了
+   * （「没能打开本机终端」），这里只负责把它送到用户眼前。
+   */
+  const openLocalTerminal = useCallback(async () => {
+    try {
+      await localApi.openTerminal()
+    } catch (e) {
+      reportError('打开本机命令行', e as never)
+    }
+  }, [reportError])
+
   /* ── 新窗口启动：自动连上被指派的那台机器 ───────────
      双击主机开出来的新窗口靠这个连上目标 —— 参数从 Rust 侧拿，
      不经过 URL，也就没有「参数还没到就先连上了」的竞态。          */
@@ -741,14 +756,24 @@ export default function App() {
         <span className="titlebar-brand display" data-tauri-drag-region>
           SSH7
         </span>
-        <button
-          className="titlebar-btn"
-          title="设置"
-          aria-label="设置"
-          onClick={() => setSettingsOpen((v) => !v)}
-        >
-          <Icon name="settings" size={13} />
-        </button>
+        <div className="titlebar-actions">
+          <button
+            className="titlebar-btn"
+            title="打开本机命令行"
+            aria-label="打开本机命令行"
+            onClick={() => void openLocalTerminal()}
+          >
+            <Icon name="terminal" size={13} />
+          </button>
+          <button
+            className="titlebar-btn"
+            title="设置"
+            aria-label="设置"
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            <Icon name="settings" size={13} />
+          </button>
+        </div>
       </div>
 
       <div className="app-body">
