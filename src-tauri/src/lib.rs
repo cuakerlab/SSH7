@@ -86,6 +86,7 @@ pub fn run() {
             commands::session::session_attach,
             commands::session::session_clone,
             commands::session::session_disconnect,
+            commands::session::open_local_terminal,
             commands::window::session_open_in_window,
             commands::window::window_boot,
             commands::sftp::sftp_list,

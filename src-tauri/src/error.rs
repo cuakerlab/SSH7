@@ -22,6 +22,7 @@ pub enum ErrorCode {
     NoSuchHost,
     SessionGone,
     Io,
+    LaunchFailed,
     InvalidInput,
     Internal,
 }
@@ -41,6 +42,7 @@ impl ErrorCode {
             ErrorCode::NoSuchHost => "NO_SUCH_HOST",
             ErrorCode::SessionGone => "SESSION_GONE",
             ErrorCode::Io => "IO",
+            ErrorCode::LaunchFailed => "LAUNCH_FAILED",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::Internal => "INTERNAL",
         }
@@ -99,6 +101,12 @@ pub enum AppError {
     #[error("本地文件操作失败")]
     Io(String),
 
+    /// 拉起本机终端程序失败。
+    ///
+    /// 消息就是给用户看的话 —— 不甩系统错误码。
+    #[error("没能打开本机终端")]
+    LaunchFailed(String),
+
     #[error("参数不合法")]
     InvalidInput(String),
 
@@ -121,6 +129,7 @@ impl AppError {
             AppError::NoSuchHost(_) => ErrorCode::NoSuchHost,
             AppError::SessionGone(_) => ErrorCode::SessionGone,
             AppError::Io(_) => ErrorCode::Io,
+            AppError::LaunchFailed(_) => ErrorCode::LaunchFailed,
             AppError::InvalidInput(_) => ErrorCode::InvalidInput,
             AppError::Internal(_) => ErrorCode::Internal,
         }
@@ -145,6 +154,9 @@ impl AppError {
             AppError::NoSuchHost(_) => "该主机已从列表中移除".into(),
             AppError::SessionGone(_) => "连接已断开，重新建立会话".into(),
             AppError::Io(_) => "检查本地路径是否存在以及读写权限".into(),
+            AppError::LaunchFailed(_) => {
+                "确认系统里装了终端程序（macOS 自带 Terminal，Windows 用 Terminal 或 cmd）".into()
+            }
             AppError::InvalidInput(_) => "修正表单中的字段后再试".into(),
             AppError::Internal(_) => "重试一次；若仍失败，请把下方的错误详情一并反馈".into(),
         })
@@ -165,6 +177,7 @@ impl AppError {
             | AppError::NoSuchHost(d)
             | AppError::SessionGone(d)
             | AppError::Io(d)
+            | AppError::LaunchFailed(d)
             | AppError::InvalidInput(d)
             | AppError::Internal(d) => d,
         };

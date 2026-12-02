@@ -299,6 +299,76 @@ pub async fn session_disconnect(state: State<'_, AppState>, session_id: String) 
     Ok(())
 }
 
+/// 本平台依次尝试的终端程序。
+///
+/// 拆成纯函数是为了能测 —— 真去 spawn 一个终端窗口不适合放进单元测试。
+///
+/// - macOS：`open -a Terminal`（系统自带，不会没有）；
+/// - Windows：Windows Terminal 优先，没有就退回 `cmd.exe`；
+/// - Linux：按常见的终端模拟器顺序试。
+pub fn terminal_candidates() -> Vec<(&'static str, Vec<&'static str>)> {
+    if cfg!(target_os = "macos") {
+        vec![("open", vec!["-a", "Terminal"])]
+    } else if cfg!(target_os = "windows") {
+        vec![("wt.exe", vec![]), ("cmd.exe", vec![])]
+    } else {
+        vec![
+            ("x-terminal-emulator", vec![]),
+            ("gnome-terminal", vec![]),
+            ("konsole", vec![]),
+            ("xfce4-terminal", vec![]),
+        ]
+    }
+}
+
+/// 拉起控制台程序。
+///
+/// Windows 上必须显式要一个新控制台 —— GUI 程序直接 spawn 控制台程序
+/// 默认**不弹窗**，`CREATE_NEW_CONSOLE` 就是干这个的。
+#[cfg(target_os = "windows")]
+fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    cmd.creation_flags(CREATE_NEW_CONSOLE).spawn()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    cmd.spawn()
+}
+
+/// 拉起本机的终端程序。
+///
+/// 用系统自带的那一个 —— 用户要的是「在 SSH7 旁边开一个命令行窗口」，
+/// 不是在 SSH7 里跑本机命令。
+///
+/// **不引 shell 插件**：Rust 侧自己 spawn 进程不需要任何权限声明，
+/// 也就不会给这个应用开出一个「前端能执行任意命令」的口子。
+#[tauri::command]
+pub async fn open_local_terminal() -> AppResult<()> {
+    let mut last_missing: Option<String> = None;
+
+    for (program, args) in terminal_candidates() {
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(args);
+        match spawn_detached(&mut cmd) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // 没装这个 —— 试下一个。
+                last_missing = Some(format!("{program}: {e}"));
+                continue;
+            }
+            Err(e) => {
+                return Err(AppError::LaunchFailed(format!("{program}: {e}")));
+            }
+        }
+    }
+
+    Err(AppError::LaunchFailed(
+        last_missing.unwrap_or_else(|| "系统里没有找到可用的终端程序".into()),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,5 +427,39 @@ mod tests {
         assert!(resolve_host_id(&request(false, Some("   "))).is_none());
         let generated = resolve_host_id(&request(true, Some("  "))).expect("保存时要生成一个");
         assert!(!generated.trim().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod local_terminal_tests {
+    use super::terminal_candidates;
+    use crate::error::AppError;
+
+    #[test]
+    fn 候选列表不为空() {
+        assert!(!terminal_candidates().is_empty());
+    }
+
+    #[test]
+    fn 首选是本平台最常用的那个() {
+        let candidates = terminal_candidates();
+        let first = candidates.first().expect("候选不能为空");
+        if cfg!(target_os = "macos") {
+            assert_eq!(first.0, "open");
+            assert_eq!(first.1, vec!["-a", "Terminal"]);
+        } else if cfg!(target_os = "windows") {
+            assert_eq!(first.0, "wt.exe");
+            // 没有 Windows Terminal 时要能退回 cmd。
+            assert!(candidates.iter().any(|c| c.0 == "cmd.exe"));
+        } else {
+            assert_eq!(first.0, "x-terminal-emulator");
+        }
+    }
+
+    #[test]
+    fn 失败提示说的是人话() {
+        let e = AppError::LaunchFailed("wt.exe: not found".into());
+        assert_eq!(e.to_string(), "没能打开本机终端");
+        assert!(e.hint().is_some(), "失败时要给出下一步怎么办");
     }
 }
