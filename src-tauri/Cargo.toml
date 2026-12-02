@@ -1,6 +1,6 @@
 [package]
 name = "ssh7"
-version = "1.9.1"
+version = "1.10.0"
 description = "SSH7 — 简洁酷炫的跨平台 SSH 客户端"
 authors = ["ChuakerLab"]
 edition = "2021"

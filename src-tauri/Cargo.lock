@@ -4583,7 +4583,7 @@ dependencies = [
 
 [[package]]
 name = "ssh7"
-version = "1.9.1"
+version = "1.10.0"
 dependencies = [
  "bytes",
  "dashmap",
