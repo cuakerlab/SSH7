@@ -163,7 +163,7 @@
               }
               case 'plugin:app|version':
                 // 设置面板里显示的版本号。改版本时记得同步这里。
-                return '1.9.1'
+                return '1.10.0'
               case 'host_list':
                 return { hosts: hosts.slice(), groups: groups.slice() }
               case 'host_save': {
@@ -297,6 +297,9 @@
                   username: r.username,
                   authType: r.authType || 'password',
                   hostId: hid,
+                  // 真实后端量的「TCP + 握手 + 认证」耗时 ——
+                  // 状态条上的「建连 xxxms」就来自这里。
+                  handshakeMs: ms,
                 }
               }
               case 'session_disconnect': {
