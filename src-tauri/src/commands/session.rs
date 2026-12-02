@@ -385,32 +385,73 @@ pub fn terminal_candidates() -> Vec<TerminalCandidate> {
 /// 启动器（`open` / `wt.exe`）正常是毫秒级退出 —— 三秒还没走，就当它出问题了。
 const LAUNCHER_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// 候选的 stdio 怎么接。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StdioPolicy {
+    /// 一个句柄都不配 —— 让操作系统按它自己的默认行为来。
+    ///
+    /// **Windows 的终端本体必须这样**：Rust 只有在三个句柄**全**是 NULL 时
+    /// 才不置 `STARTF_USESTDHANDLES`（std 的 `sys/pal/windows/process.rs`），
+    /// 子进程才会拿到**新控制台**的 CONIN$/CONOUT$（可交互）。
+    ///
+    /// 配了任何一个都不行 —— 连 `Stdio::null()` 也不行：它开的是 `\\.\NUL`，
+    /// 一个有效且可继承的**非 NULL** 句柄。置了之后 Rust 就会置
+    /// `STARTF_USESTDHANDLES`，cmd.exe 的输入被接到 NUL 上：窗口闪一下就没，
+    /// 而且**完全不报错**（终端本体的语义是 spawn 成功即算成功）。
+    OsDefault,
+    /// 三个句柄都置空。
+    Null,
+    /// stdin/stdout 置空，stderr 收进管道 —— 失败原因靠它带回来。
+    CaptureStderr,
+}
+
+/// 这个候选的 stdio 该怎么接。
+///
+/// `target_os` 传进来是为了能测 —— CI 上跑的是 Linux，但 Windows 的终端本体
+/// 有特殊要求，不能等到上 Windows 才验得到。
+fn stdio_policy(launcher: bool, target_os: &str) -> StdioPolicy {
+    if launcher {
+        // 启动器：stdio 不继承 SSH7 自己的流 —— SSH7 由 Finder 启动时
+        // stderr 直接丢弃，继承过去等于什么都没留下。
+        StdioPolicy::CaptureStderr
+    } else if target_os == "windows" {
+        StdioPolicy::OsDefault
+    } else {
+        // Linux 那几款终端模拟器都是 GUI 程序，不需要 stdin —— 置空，
+        // 免得它们跟 SSH7 抢流。
+        StdioPolicy::Null
+    }
+}
+
 /// 按候选类型接好 stdio 与平台参数，然后拉起进程。
-///
-/// **启动器的 stdio 不继承 SSH7 自己的流**：SSH7 由 Finder 启动时 stderr 直接丢弃，
-/// 子进程继承过去等于什么都没留下 —— 出错时连原始错误文本都一起消失。
-/// 所以它的 stderr 收进管道，失败原因靠它带回来。
-///
-/// **终端本体的 stdio 归终端自己管** —— 它要的就是一个能用的控制台。
-/// 这里**不能**置空 stdin：Windows 的 cmd.exe 明确不支持重定向 stdin
-/// （`cmd.exe < NUL` 会立刻打印 "Input redirection is not supported" 并退出），
-/// 置空等于把「没装 Windows Terminal 时退回 cmd」这条路直接废掉。
 fn spawn_terminal(
     cmd: &mut std::process::Command,
     launcher: bool,
 ) -> std::io::Result<std::process::Child> {
-    if launcher {
-        // 启动器的 stderr 收进管道 —— 失败原因要靠它带回来。
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-    } else {
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::null());
-    }
+    configure_stdio(cmd, launcher);
     configure_platform(cmd, launcher);
     cmd.spawn()
+}
+
+/// 按策略接 stdio。
+fn configure_stdio(cmd: &mut std::process::Command, launcher: bool) {
+    match stdio_policy(launcher, std::env::consts::OS) {
+        StdioPolicy::CaptureStderr => {
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+        }
+        StdioPolicy::Null => {
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+        }
+        StdioPolicy::OsDefault => {
+            // **一个句柄都不配** —— 见 `StdioPolicy::OsDefault` 的说明。
+            // 这里配任何一个（包括 `Stdio::null()`）都会让 Rust 置
+            // `STARTF_USESTDHANDLES`，把 cmd.exe 的输入接到 NUL 上。
+        }
+    }
 }
 
 /// 平台特有的拉起参数。
@@ -546,19 +587,27 @@ fn launch_candidate(candidate: &TerminalCandidate) -> Result<(), String> {
 
 /// 依次试候选终端程序，第一个成功就返回。
 ///
+/// 候选由参数传进来 —— 这样测试能注入自己的候选，把整条链路跑一遍
+/// （真去开终端窗口不适合放进单元测试）。
+///
 /// 任何一个候选失败都**继续试下一个** —— 目标是「能开一个就行」，
 /// 不是「第一个必须成」。
-fn launch_local_terminal() -> AppResult<()> {
+fn launch_first_available(candidates: &[TerminalCandidate]) -> AppResult<()> {
     let mut failures: Vec<String> = Vec::new();
 
-    for candidate in terminal_candidates() {
-        match launch_candidate(&candidate) {
+    for candidate in candidates {
+        match launch_candidate(candidate) {
             Ok(()) => return Ok(()),
             Err(reason) => failures.push(reason),
         }
     }
 
     Err(AppError::LaunchFailed(join_failures(&failures)))
+}
+
+/// 用本平台的候选清单拉起终端。
+fn launch_local_terminal() -> AppResult<()> {
+    launch_first_available(&terminal_candidates())
 }
 
 /// 拉起本机的终端程序。
@@ -772,5 +821,117 @@ mod local_terminal_tests {
         assert!(e.hint().is_some(), "失败时要给出下一步怎么办");
         // 原始错误文本进 detail，不进 message。
         assert_eq!(e.detail().as_deref(), Some("wt.exe: not found"));
+    }
+
+    /// **Windows 的终端本体一个 stdio 句柄都不能配。**
+    ///
+    /// Rust 的 std 只有在三个句柄**全**是 NULL 时才不置 `STARTF_USESTDHANDLES`
+    /// （`sys/pal/windows/process.rs`：「Otherwise skip this and allow the OS
+    /// to apply its default behaviour」），子进程才会拿到新控制台的
+    /// CONIN$/CONOUT$（可交互）。而 `Stdio::null()` 开的是 `\\.\NUL` ——
+    /// 一个有效且可继承的**非 NULL** 句柄，配了就会让 Rust 改用我们给的句柄：
+    /// cmd.exe 的输入被接到 NUL 上，窗口闪一下就没，而且完全不报错。
+    ///
+    /// CI 上跑的是 Linux，验不到 Windows —— 所以这条策略抽成纯函数，
+    /// 让 Windows 的行为在**任何**平台上都能验。
+    #[test]
+    fn windows的终端本体不配任何stdio句柄() {
+        // 启动器：各平台都一样 —— null + null + piped。
+        assert_eq!(stdio_policy(true, "windows"), StdioPolicy::CaptureStderr);
+        assert_eq!(stdio_policy(true, "linux"), StdioPolicy::CaptureStderr);
+        assert_eq!(stdio_policy(true, "macos"), StdioPolicy::CaptureStderr);
+
+        // Windows 的终端本体：一个句柄都不配。
+        assert_eq!(stdio_policy(false, "windows"), StdioPolicy::OsDefault);
+
+        // Linux / macOS 的终端本体：三个都置空。
+        assert_eq!(stdio_policy(false, "linux"), StdioPolicy::Null);
+        assert_eq!(stdio_policy(false, "macos"), StdioPolicy::Null);
+    }
+
+    /// **接线层**：启动器候选真的跑起来、非零退出 → 必须判失败。
+    ///
+    /// 纯函数测过了，但「候选 → spawn → 等退出 → 判定」这条链路也得有人验 ——
+    /// 把 `launch_candidate` 改回「spawn 成功就 `Ok(())`」，这个用例会变红。
+    #[cfg(unix)]
+    #[test]
+    fn 启动器退出码非零算失败() {
+        let candidate = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "exit 3"],
+            launcher: true,
+        };
+        let reason = launch_candidate(&candidate).expect_err("启动器非零退出必须判失败");
+        assert!(reason.contains('3'), "失败原因要带上退出码：{reason}");
+    }
+
+    /// **接线层**：终端本体的语义是「spawn 成功即算成功」—— 不看退出码。
+    ///
+    /// 与上一条互为对照：同样的命令，只因为候选类型不同，判定就不同。
+    #[cfg(unix)]
+    #[test]
+    fn 终端本体不因退出码判失败() {
+        let candidate = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "exit 3"],
+            launcher: false,
+        };
+        assert!(
+            launch_candidate(&candidate).is_ok(),
+            "终端本体的语义是 spawn 成功即算成功 —— 不看退出码"
+        );
+    }
+
+    /// **接线层**：终端本体会一直活到用户关窗口，不能等它退出。
+    #[cfg(unix)]
+    #[test]
+    fn 终端本体不等退出码() {
+        let candidate = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "sleep 2"],
+            launcher: false,
+        };
+        let started = Instant::now();
+        assert!(launch_candidate(&candidate).is_ok());
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "终端本体会一直活着，不能等它退出（等了 {elapsed:?}）"
+        );
+    }
+
+    /// **接线层**：失败的候选要跳过、继续试下一个；全失败时每个原因都要带上。
+    #[cfg(unix)]
+    #[test]
+    fn 候选链会跳过失败的继续试下一个() {
+        let failing = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "exit 3"],
+            launcher: true,
+        };
+        let also_failing = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "exit 4"],
+            launcher: true,
+        };
+        let working = TerminalCandidate {
+            program: "/bin/sh",
+            args: &["-c", "exit 0"],
+            launcher: true,
+        };
+
+        // 前面失败、后面成功 → 整体成功。
+        assert!(
+            launch_first_available(&[failing, also_failing, working]).is_ok(),
+            "失败的候选要跳过，继续试下一个"
+        );
+
+        // 全失败 → 两个原因都要在 detail 里。
+        let err = launch_first_available(&[failing, also_failing]).expect_err("全都失败必须报错");
+        let detail = err.detail().unwrap_or_default();
+        assert!(
+            detail.contains('3') && detail.contains('4'),
+            "两个失败原因都要带上：{detail}"
+        );
     }
 }
