@@ -385,41 +385,84 @@ pub fn terminal_candidates() -> Vec<TerminalCandidate> {
 /// 启动器（`open` / `wt.exe`）正常是毫秒级退出 —— 三秒还没走，就当它出问题了。
 const LAUNCHER_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// 候选的 stdio 怎么接。
+/// 一个 stdio 句柄怎么处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StdioPolicy {
-    /// 一个句柄都不配 —— 让操作系统按它自己的默认行为来。
-    ///
-    /// **Windows 的终端本体必须这样**：Rust 只有在三个句柄**全**是 NULL 时
-    /// 才不置 `STARTF_USESTDHANDLES`（std 的 `sys/pal/windows/process.rs`），
-    /// 子进程才会拿到**新控制台**的 CONIN$/CONOUT$（可交互）。
-    ///
-    /// 配了任何一个都不行 —— 连 `Stdio::null()` 也不行：它开的是 `\\.\NUL`，
-    /// 一个有效且可继承的**非 NULL** 句柄。置了之后 Rust 就会置
-    /// `STARTF_USESTDHANDLES`，cmd.exe 的输入被接到 NUL 上：窗口闪一下就没，
-    /// 而且**完全不报错**（终端本体的语义是 spawn 成功即算成功）。
-    OsDefault,
-    /// 三个句柄都置空。
+enum StdioMode {
+    /// 不配 —— 交给操作系统的默认行为。
+    Unconfigured,
+    /// 接到空设备（Windows 的 NUL / Unix 的 /dev/null）。
     Null,
-    /// stdin/stdout 置空，stderr 收进管道 —— 失败原因靠它带回来。
-    CaptureStderr,
+    /// 收进管道 —— 父进程读。
+    Piped,
+}
+
+/// 三个 stdio 句柄分别怎么处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StdioPlan {
+    stdin: StdioMode,
+    stdout: StdioMode,
+    stderr: StdioMode,
+}
+
+impl StdioMode {
+    /// 按模式造句柄 —— `Unconfigured` **不造**（那就是「不配」的意思）。
+    ///
+    /// 「不配」只有这一处说了算：句柄造不出来，就没人能偷偷配上它。
+    fn to_stdio(self) -> Option<Stdio> {
+        match self {
+            StdioMode::Unconfigured => None,
+            StdioMode::Null => Some(Stdio::null()),
+            StdioMode::Piped => Some(Stdio::piped()),
+        }
+    }
+}
+
+impl StdioPlan {
+    const fn all(mode: StdioMode) -> Self {
+        Self {
+            stdin: mode,
+            stdout: mode,
+            stderr: mode,
+        }
+    }
+
+    const fn unconfigured() -> Self {
+        Self::all(StdioMode::Unconfigured)
+    }
 }
 
 /// 这个候选的 stdio 该怎么接。
 ///
 /// `target_os` 传进来是为了能测 —— CI 上跑的是 Linux，但 Windows 的终端本体
 /// 有特殊要求，不能等到上 Windows 才验得到。
-fn stdio_policy(launcher: bool, target_os: &str) -> StdioPolicy {
+fn stdio_plan(launcher: bool, target_os: &str) -> StdioPlan {
     if launcher {
         // 启动器：stdio 不继承 SSH7 自己的流 —— SSH7 由 Finder 启动时
-        // stderr 直接丢弃，继承过去等于什么都没留下。
-        StdioPolicy::CaptureStderr
+        // stderr 直接丢弃，继承过去等于什么都没留下。stderr 收进管道，
+        // 失败原因靠它带回来。
+        StdioPlan {
+            stdin: StdioMode::Null,
+            stdout: StdioMode::Null,
+            stderr: StdioMode::Piped,
+        }
     } else if target_os == "windows" {
-        StdioPolicy::OsDefault
+        // Windows 的终端本体（cmd.exe）：**一个句柄都不配**。
+        //
+        // Rust 的 std 只在三个句柄**全**是 NULL 时才不置
+        // `STARTF_USESTDHANDLES`（「If at least one of stdin, stdout or stderr
+        // are set ... then set the `hStd` fields in `STARTUPINFO`」，
+        // 见 std 的 `sys/pal/windows/process.rs`），子进程才会拿到
+        // **新控制台**的 CONIN$/CONOUT$（可交互）。
+        //
+        // 配了任何一个都不行 —— 连 `Stdio::null()` 也不行：它开的是
+        // Windows 的 NUL 空设备，一个有效且可继承的**非 NULL** 句柄。
+        // 置了之后 Rust 就会改用我们给的句柄，cmd.exe 的输入被接到 NUL 上：
+        // 窗口闪一下就没，而且完全不报错（终端本体的语义是 spawn 成功即算成功）。
+        StdioPlan::unconfigured()
     } else {
         // Linux 那几款终端模拟器都是 GUI 程序，不需要 stdin —— 置空，
         // 免得它们跟 SSH7 抢流。
-        StdioPolicy::Null
+        StdioPlan::all(StdioMode::Null)
     }
 }
 
@@ -428,28 +471,61 @@ fn spawn_terminal(
     cmd: &mut std::process::Command,
     launcher: bool,
 ) -> std::io::Result<std::process::Child> {
-    configure_stdio(cmd, launcher);
+    configure_stdio(cmd, launcher, std::env::consts::OS);
     configure_platform(cmd, launcher);
     cmd.spawn()
 }
 
-/// 按策略接 stdio。
-fn configure_stdio(cmd: &mut std::process::Command, launcher: bool) {
-    match stdio_policy(launcher, std::env::consts::OS) {
-        StdioPolicy::CaptureStderr => {
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped());
+/// 按计划把 stdio 接到命令上，返回**实际施加**的处理。
+///
+/// `Command` 没有反查 stdio 的公开 API —— 用例只能靠这个返回值来钉住
+/// 「策略落到进程上」这一步。所以返回值是「实际做了什么」，不是「打算做什么」。
+///
+/// `target_os` 由调用方传进来（生产上是本机 OS），这样 Windows 那条分支
+/// 在 Linux CI 上也能被跑到、被验到。
+fn configure_stdio(cmd: &mut std::process::Command, launcher: bool, target_os: &str) -> StdioPlan {
+    let plan = stdio_plan(launcher, target_os);
+
+    // 逐个句柄接上 —— 接了哪个、接成什么样，都由接它的那个函数如实报回来。
+    StdioPlan {
+        stdin: set_stdin(cmd, plan.stdin),
+        stdout: set_stdout(cmd, plan.stdout),
+        stderr: set_stderr(cmd, plan.stderr),
+    }
+}
+
+/// 接 stdin，返回**实际接成的样子**。
+///
+/// 「返回实际接成的」而不是「返回打算接的」—— 报告与实物同源，
+/// 不会出现「说是没配、其实配了」。
+fn set_stdin(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
+    match mode.to_stdio() {
+        None => StdioMode::Unconfigured,
+        Some(handle) => {
+            cmd.stdin(handle);
+            mode
         }
-        StdioPolicy::Null => {
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+    }
+}
+
+/// 接 stdout，返回实际接成的样子。
+fn set_stdout(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
+    match mode.to_stdio() {
+        None => StdioMode::Unconfigured,
+        Some(handle) => {
+            cmd.stdout(handle);
+            mode
         }
-        StdioPolicy::OsDefault => {
-            // **一个句柄都不配** —— 见 `StdioPolicy::OsDefault` 的说明。
-            // 这里配任何一个（包括 `Stdio::null()`）都会让 Rust 置
-            // `STARTF_USESTDHANDLES`，把 cmd.exe 的输入接到 NUL 上。
+    }
+}
+
+/// 接 stderr，返回实际接成的样子。
+fn set_stderr(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
+    match mode.to_stdio() {
+        None => StdioMode::Unconfigured,
+        Some(handle) => {
+            cmd.stderr(handle);
+            mode
         }
     }
 }
@@ -691,6 +767,15 @@ mod tests {
 mod local_terminal_tests {
     use super::*;
 
+    /// 施加 stdio 并把**实际结果**拿回来。
+    ///
+    /// 每个用例都用新的 `Command` —— 同一个命令上重复配置会互相污染
+    /// （上一个用例配过的句柄还在）。
+    fn applied_stdio(launcher: bool, target_os: &str) -> StdioPlan {
+        let mut cmd = std::process::Command::new("echo");
+        configure_stdio(&mut cmd, launcher, target_os)
+    }
+
     /// 候选清单不能空 —— 否则一上来就报错，用户什么都看不到。
     #[test]
     fn 候选列表不为空() {
@@ -823,30 +908,104 @@ mod local_terminal_tests {
         assert_eq!(e.detail().as_deref(), Some("wt.exe: not found"));
     }
 
-    /// **Windows 的终端本体一个 stdio 句柄都不能配。**
+    /// **Windows 的终端本体一个 stdio 句柄都不能配**（落地这一步也得钉住）。
     ///
-    /// Rust 的 std 只有在三个句柄**全**是 NULL 时才不置 `STARTF_USESTDHANDLES`
-    /// （`sys/pal/windows/process.rs`：「Otherwise skip this and allow the OS
-    /// to apply its default behaviour」），子进程才会拿到新控制台的
-    /// CONIN$/CONOUT$（可交互）。而 `Stdio::null()` 开的是 `\\.\NUL` ——
-    /// 一个有效且可继承的**非 NULL** 句柄，配了就会让 Rust 改用我们给的句柄：
-    /// cmd.exe 的输入被接到 NUL 上，窗口闪一下就没，而且完全不报错。
+    /// Rust 的 std 只在三个句柄**全**是 NULL 时才不置 `STARTF_USESTDHANDLES`
+    /// （「If at least one of stdin, stdout or stderr are set ... then set the
+    /// `hStd` fields in `STARTUPINFO`」），子进程才会拿到新控制台的
+    /// CONIN$/CONOUT$（可交互）。而 `Stdio::null()` 开的是 Windows 的 NUL
+    /// 空设备 —— 一个有效且可继承的**非 NULL** 句柄，配了就会让 Rust 改用
+    /// 我们给的句柄：cmd.exe 的输入被接到 NUL 上，窗口闪一下就没，
+    /// 而且完全不报错。
     ///
-    /// CI 上跑的是 Linux，验不到 Windows —— 所以这条策略抽成纯函数，
+    /// CI 上跑的是 Linux，验不到 Windows —— 所以平台是**参数**，
     /// 让 Windows 的行为在**任何**平台上都能验。
+    ///
+    /// 断言的是 `configure_stdio` **实际施加**的结果，不是「打算怎么做」——
+    /// 上一轮只断言了后者，于是把落地那一步改坏（改成三个都 null）时，
+    /// 所有用例照样全绿。
     #[test]
     fn windows的终端本体不配任何stdio句柄() {
-        // 启动器：各平台都一样 —— null + null + piped。
-        assert_eq!(stdio_policy(true, "windows"), StdioPolicy::CaptureStderr);
-        assert_eq!(stdio_policy(true, "linux"), StdioPolicy::CaptureStderr);
-        assert_eq!(stdio_policy(true, "macos"), StdioPolicy::CaptureStderr);
+        let applied = applied_stdio(false, "windows");
+        assert_eq!(
+            applied.stdin,
+            StdioMode::Unconfigured,
+            "Windows 终端本体的 stdin 必须不配（不是 null，是不配）"
+        );
+        assert_eq!(
+            applied.stdout,
+            StdioMode::Unconfigured,
+            "Windows 终端本体的 stdout 必须不配"
+        );
+        assert_eq!(
+            applied.stderr,
+            StdioMode::Unconfigured,
+            "Windows 终端本体的 stderr 必须不配"
+        );
+    }
 
-        // Windows 的终端本体：一个句柄都不配。
-        assert_eq!(stdio_policy(false, "windows"), StdioPolicy::OsDefault);
+    /// Linux 的终端本体：三个句柄都置空（GUI 模拟器不需要 stdin）。
+    #[test]
+    fn linux的终端本体三个句柄都置空() {
+        let applied = applied_stdio(false, "linux");
+        assert_eq!(applied.stdin, StdioMode::Null);
+        assert_eq!(applied.stdout, StdioMode::Null);
+        assert_eq!(applied.stderr, StdioMode::Null);
+    }
 
-        // Linux / macOS 的终端本体：三个都置空。
-        assert_eq!(stdio_policy(false, "linux"), StdioPolicy::Null);
-        assert_eq!(stdio_policy(false, "macos"), StdioPolicy::Null);
+    /// macOS 的终端本体：与 Linux 一样，三个都置空。
+    #[test]
+    fn macos的终端本体三个句柄都置空() {
+        let applied = applied_stdio(false, "macos");
+        assert_eq!(applied.stdin, StdioMode::Null);
+        assert_eq!(applied.stdout, StdioMode::Null);
+        assert_eq!(applied.stderr, StdioMode::Null);
+    }
+
+    /// 启动器：stdin/stdout 置空，stderr 收进管道（失败原因靠它带回来）。
+    #[test]
+    fn 启动器的stderr收进管道其余置空() {
+        for os in ["windows", "linux", "macos"] {
+            let applied = applied_stdio(true, os);
+            assert_eq!(applied.stdin, StdioMode::Null, "{os} 的启动器 stdin 要置空");
+            assert_eq!(
+                applied.stdout,
+                StdioMode::Null,
+                "{os} 的启动器 stdout 要置空"
+            );
+            assert_eq!(
+                applied.stderr,
+                StdioMode::Piped,
+                "{os} 的启动器 stderr 要收进管道"
+            );
+        }
+    }
+
+    /// **端到端验一下 stderr 真的进了管道** —— 返回值只是旁证，
+    /// 这里真跑一个子进程，看它的 stderr 去哪了。
+    ///
+    /// `Child::stderr` 只有在 stderr 是管道时才是 `Some` —— 被置空的话
+    /// 这里根本拿不到句柄，子进程写的话也就读不到了。
+    #[cfg(unix)]
+    #[test]
+    fn 启动器的stderr真的收进了管道() {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "echo '管道测试' >&2"]);
+        configure_stdio(&mut cmd, true, "linux");
+
+        let mut child = cmd.spawn().expect("子进程应该起得来");
+        let mut stderr = child
+            .stderr
+            .take()
+            .expect("stderr 应该是管道 —— 被置空的话这里就没有句柄了");
+        let mut text = String::new();
+        stderr.read_to_string(&mut text).expect("应该读得到");
+        let _ = child.wait();
+
+        assert!(
+            text.contains("管道测试"),
+            "子进程写进 stderr 的话应该在管道里读得到：{text:?}"
+        );
     }
 
     /// **接线层**：启动器候选真的跑起来、非零退出 → 必须判失败。
