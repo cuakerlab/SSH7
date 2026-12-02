@@ -19,7 +19,7 @@
 //! cd src-tauri
 //! SSH7_E2E_HOST=192.0.2.10 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
 //! SSH7_E2E_HOST_ID=01a20ce2-32ab-7184-8683-2eec1f61bfa0 \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.cuakerlab.ssh7" \
 //! cargo test --test history_clean_e2e -- --ignored --nocapture --test-threads=1
 //! ```
 

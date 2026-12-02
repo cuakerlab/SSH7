@@ -1,7 +1,8 @@
 //! 身份自检：**打出来的包**用的是不是当前这套包名。
 //!
 //! GitHub 账号改过名，应用标识符也跟着换过 —— 从 `com.alishiguang.ssh7`
-//! 到 `com.chuaker7.ssh7`，现在是 `com.chuakerlab.ssh7`。标识符不是装饰 ——
+//! 到 `com.chuaker7.ssh7`、`com.chuakerlab.ssh7`，现在是 `com.cuakerlab.ssh7`。
+//! 标识符不是装饰 ——
 //! 它决定了**数据目录的位置**（`dirs::config_dir()/<identifier>`），
 //! 换错了用户的主机列表和凭据库就会「凭空消失」。
 //!
@@ -14,10 +15,10 @@
 use std::path::PathBuf;
 
 /// 当前的应用标识符。
-const EXPECTED_IDENTIFIER: &str = "com.chuakerlab.ssh7";
+const EXPECTED_IDENTIFIER: &str = "com.cuakerlab.ssh7";
 
 /// 当前的 GitHub 账号。
-const EXPECTED_OWNER: &str = "ChuakerLab";
+const EXPECTED_OWNER: &str = "cuakerlab";
 
 /// 前端里仓库地址的定义处。
 const BRIDGE_FILE: &str = "../src/api/bridge.ts";
@@ -72,7 +73,11 @@ fn old_package_name_is_only_used_for_migration() {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读不到 {}: {e}", path.display()));
 
     // 迁移清单里必须仍然认得旧包名 —— 否则老用户的数据就搬不过来了。
-    for old in ["com.chuaker7.ssh7", "com.alishiguang.ssh7"] {
+    for old in [
+        "com.chuakerlab.ssh7",
+        "com.chuaker7.ssh7",
+        "com.alishiguang.ssh7",
+    ] {
         assert!(
             text.contains(old),
             "迁移清单里没有旧包名 {old} —— 老用户的数据搬不过来"
@@ -81,6 +86,11 @@ fn old_package_name_is_only_used_for_migration() {
 
     // 但标识符本身必须是新的。
     let ctx: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    assert_ne!(
+        ctx.config().identifier,
+        "com.chuakerlab.ssh7",
+        "标识符还是旧的 —— 数据目录会跟旧版本撞在一起"
+    );
     assert_ne!(
         ctx.config().identifier,
         "com.chuaker7.ssh7",

@@ -18,7 +18,7 @@
 //! ```sh
 //! cd src-tauri
 //! SSH7_E2E_HOST=192.0.2.10 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.cuakerlab.ssh7" \
 //! cargo test --test osc7_quiet_e2e -- --ignored --nocapture --test-threads=1
 //! ```
 

@@ -3,7 +3,7 @@
 //! 用法：
 //! ```sh
 //! SSH7_E2E_HOST=192.0.2.10 SSH7_E2E_PORT=22 SSH7_E2E_USER=root \
-//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.chuakerlab.ssh7" \
+//! SSH7_E2E_APP_CONFIG_DIR="$HOME/Library/Application Support/com.cuakerlab.ssh7" \
 //! cargo run --example connect_timing
 //! ```
 

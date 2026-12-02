@@ -2,11 +2,11 @@
 name = "ssh7"
 version = "1.10.0"
 description = "SSH7 — 简洁酷炫的跨平台 SSH 客户端"
-authors = ["ChuakerLab"]
+authors = ["CuakerLab"]
 edition = "2021"
 rust-version = "1.82"
 license = "MIT"
-repository = "https://github.com/ChuakerLab/SSH7"
+repository = "https://github.com/cuakerlab/SSH7"
 
 [lib]
 name = "ssh7_lib"

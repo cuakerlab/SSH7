@@ -4,8 +4,8 @@
 # ## 为什么不能直接在二进制里搜字符串
 #
 # 最早这脚本是用字节查找去二进制里找 `allow-default-urls`、
-# `com.chuakerlab.ssh7` 这类串。**这是错的** —— 链接器会把字符串拆开摆放，
-# 还会做后缀合并（`com.chuakerlab.ssh7` 和 `com.chuaker7.ssh7` 共用 `ssh7` 尾巴），
+# `com.cuakerlab.ssh7` 这类串。**这是错的** —— 链接器会把字符串拆开摆放，
+# 还会做后缀合并（`com.cuakerlab.ssh7` 和 `com.cuakerlab.ssh7` 共用 `lab.ssh7` 尾巴），
 # 于是同一个串在 arm64 里是连续的、在 x64 里就断了。
 #
 # 结果就是：**x64 的包一直是好的，脚本却报它缺权限**（假警报）。
@@ -37,8 +37,8 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 TARGET_DIR="src-tauri/target"
 
-EXPECTED_IDENTIFIER="com.chuakerlab.ssh7"
-LEGACY_IDENTIFIERS=("com.chuaker7.ssh7" "com.alishiguang.ssh7" "com.igigi.ssh7")
+EXPECTED_IDENTIFIER="com.cuakerlab.ssh7"
+LEGACY_IDENTIFIERS=("com.chuakerlab.ssh7" "com.chuaker7.ssh7" "com.alishiguang.ssh7" "com.igigi.ssh7")
 
 fail=0
 note() { printf "  %s\n" "$*"; }
