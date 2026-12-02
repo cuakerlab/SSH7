@@ -407,7 +407,10 @@ struct StdioPlan {
 impl StdioMode {
     /// 按模式造句柄 —— `Unconfigured` **不造**（那就是「不配」的意思）。
     ///
-    /// 「不配」只有这一处说了算：句柄造不出来，就没人能偷偷配上它。
+    /// **约定**：句柄只经这里造，别处别造、也别手写。
+    /// 这条约定由测试 `不配就是不造句柄` 守着 —— 它断言 `Unconfigured`
+    /// 造不出句柄。（是约定，不是类型上的强制：谁在别处手写一句
+    /// `cmd.stdout(Stdio::null())`，这条断言是拦不住的。）
     fn to_stdio(self) -> Option<Stdio> {
         match self {
             StdioMode::Unconfigured => None,
@@ -494,10 +497,13 @@ fn configure_stdio(cmd: &mut std::process::Command, launcher: bool, target_os: &
     }
 }
 
-/// 接 stdin，返回**实际接成的样子**。
+/// 接 stdin，返回接成的样子。
 ///
-/// 「返回实际接成的」而不是「返回打算接的」—— 报告与实物同源，
-/// 不会出现「说是没配、其实配了」。
+/// **约定**：句柄只经 `StdioMode::to_stdio()` 造，这里不手写。
+/// 返回值报的是「打算接什么」—— 它与「实际装了什么」之间没有观测关系
+/// （`Stdio` 不可反查），所以别把它当成「实物已验证」的凭据：
+/// `Unconfigured` 的那条由 `不配就是不造句柄` 断言守着，
+/// 「置空不是管道」由 `置空造出来的不是管道` 断言守着。
 fn set_stdin(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
     match mode.to_stdio() {
         None => StdioMode::Unconfigured,
@@ -508,7 +514,9 @@ fn set_stdin(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
     }
 }
 
-/// 接 stdout，返回实际接成的样子。
+/// 接 stdout，返回接成的样子。
+///
+/// 约定同上：句柄只经 `to_stdio()` 造。
 fn set_stdout(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
     match mode.to_stdio() {
         None => StdioMode::Unconfigured,
@@ -519,7 +527,9 @@ fn set_stdout(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
     }
 }
 
-/// 接 stderr，返回实际接成的样子。
+/// 接 stderr，返回接成的样子。
+///
+/// 约定同上：句柄只经 `to_stdio()` 造。
 fn set_stderr(cmd: &mut std::process::Command, mode: StdioMode) -> StdioMode {
     match mode.to_stdio() {
         None => StdioMode::Unconfigured,
@@ -981,7 +991,120 @@ mod local_terminal_tests {
         }
     }
 
-    /// **端到端验一下 stderr 真的进了管道** —— 返回值只是旁证，
+    /// **「不配」就是不造句柄** —— 这条必须钉住。
+    ///
+    /// 若 `Unconfigured` 被改成造一个句柄（哪怕是空设备），Windows 的终端本体
+    /// 就会真的被配上句柄 → Rust 置 `STARTF_USESTDHANDLES` → cmd.exe 的输入
+    /// 接到 NUL → 窗口闪一下就没，而且完全不报错。
+    #[test]
+    fn 不配就是不造句柄() {
+        assert!(
+            StdioMode::Unconfigured.to_stdio().is_none(),
+            "Unconfigured 不能造出句柄 —— 造了就等于配上了"
+        );
+    }
+
+    /// **置空 ≠ 接管道** —— 造出来的句柄得是对的那个。
+    ///
+    /// `std::process::Stdio` 是公开结构体、没有公开变体可比对，
+    /// 所以这里用**可观察的后果**来钉：管道的话 `child.stdout` 是 `Some`，
+    /// 置空的话是 `None`。
+    #[cfg(unix)]
+    #[test]
+    fn 置空造出来的不是管道() {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "exit 0"]);
+        // Linux 的终端本体：三个句柄都置空。
+        let applied = configure_stdio(&mut cmd, false, "linux");
+        assert_eq!(applied.stdout, StdioMode::Null);
+
+        let mut child = cmd.spawn().expect("子进程应该起得来");
+        assert!(
+            child.stdout.is_none(),
+            "置空的 stdout 不该是管道 —— 是管道就说明 Null 模式造错了句柄"
+        );
+        let _ = child.wait();
+    }
+
+    /// **管道就得是管道** —— 反过来也钉一遍。
+    #[cfg(unix)]
+    #[test]
+    fn 管道模式造出来的就是管道() {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "exit 0"]);
+        // 启动器：stderr 收进管道。
+        let applied = configure_stdio(&mut cmd, true, "linux");
+        assert_eq!(applied.stderr, StdioMode::Piped);
+
+        let mut child = cmd.spawn().expect("子进程应该起得来");
+        assert!(
+            child.stderr.is_some(),
+            "Piped 模式的 stderr 必须是管道 —— 不是就说明 Piped 模式造错了句柄"
+        );
+        let _ = child.wait();
+    }
+
+    /// **Linux 上端到端分得清「置空」与「不配」**。
+    ///
+    /// 子进程自报它的 stdout 指向哪儿（`/proc/self/fd/3`，fd 3 是
+    /// `exec 3>&1` 复制出来的原 stdout）：
+    /// - 置空 → `/dev/null`；
+    /// - 不配（继承）→ 父进程 stdout 的那个 fd。
+    ///
+    /// 这条在 Windows 上尤其要紧 —— 终端本体的三个句柄必须**都不配**，
+    /// cmd.exe 才有新控制台的 CONIN$/CONOUT$。这里在 Linux 上用等价的
+    /// 方式把它验出来。macOS 没有 /proc，做不了，所以这条只在 Linux 上跑。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux上置空与不配分得清() {
+        // 父进程自己的 stdout —— 「不配」时子进程应该报出同一个。
+        let parent_stdout = std::fs::read_link("/proc/self/fd/1").expect("读不到自己的 stdout");
+
+        // 置空 → /dev/null
+        assert_eq!(
+            probe_stdout_fd(false, "linux"),
+            std::path::PathBuf::from("/dev/null"),
+            "置空的 stdout 应当指向 /dev/null"
+        );
+
+        // 不配（Windows 的终端本体走的就是「不配」）→ 继承父进程的 stdout
+        assert_eq!(
+            probe_stdout_fd(false, "windows"),
+            parent_stdout,
+            "不配的 stdout 应当继承父进程的"
+        );
+    }
+
+    /// 让子进程自报它的 stdout 指向哪儿。
+    ///
+    /// 结果写进临时文件 —— stdout 本身是被测对象，不能用它回传。
+    #[cfg(target_os = "linux")]
+    fn probe_stdout_fd(launcher: bool, target_os: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "ssh7-stdio-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        // `exec 3>&1` 把原 stdout 复制到 fd 3 —— 之后无论 stdout 是什么，
+        // 都能从 fd 3 看出它指向哪儿；报告本身写进文件。
+        let script = format!("exec 3>&1; readlink /proc/self/fd/3 > '{}'", path.display());
+
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg(&script);
+        configure_stdio(&mut cmd, launcher, target_os);
+
+        let status = cmd.status().expect("探针子进程应该起得来");
+        assert!(status.success(), "探针子进程应该正常退出");
+
+        let reported = std::fs::read_to_string(&path).expect("读不到探针结果");
+        let _ = std::fs::remove_file(&path);
+        std::path::PathBuf::from(reported.trim())
+    }
+
+    /// **启动器的 stderr 真的收进了管道** —— 返回值只是旁证，
     /// 这里真跑一个子进程，看它的 stderr 去哪了。
     ///
     /// `Child::stderr` 只有在 stderr 是管道时才是 `Some` —— 被置空的话
