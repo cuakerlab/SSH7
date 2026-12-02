@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { sessionApi } from '../api/bridge'
 import type { AuthType, ConnectRequest, HostSaveRequest, SavedHost, TestResult } from '../api/types'
+import { DEFAULT_PRIVATE_KEY_PATH, initialPrivateKeyPath } from '../lib/connectDefaults'
 import { useHosts } from '../store/hosts'
 import { useUi } from '../store/ui'
 
@@ -42,7 +43,9 @@ const EMPTY: FormState = {
   username: 'root',
   authType: 'password',
   password: '',
-  privateKeyPath: '',
+  // 预填默认值 —— 切到「私钥」认证时路径框里已经有东西了。
+  // 密码认证时这个字段压根不发给后端（见 buildRequest），预填不污染任何东西。
+  privateKeyPath: DEFAULT_PRIVATE_KEY_PATH,
   passphrase: '',
   save: true,
 }
@@ -106,7 +109,7 @@ export default function ConnectDialog({
       authType: editHost.authType,
       // 密码不回显：凭据库里的秘密只用于连接，不把明文塞回表单。
       password: '',
-      privateKeyPath: editHost.privateKeyPath ?? '',
+      privateKeyPath: initialPrivateKeyPath(editHost.privateKeyPath),
       passphrase: '',
       save: true,
     }
