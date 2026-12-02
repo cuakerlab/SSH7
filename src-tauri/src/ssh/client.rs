@@ -274,6 +274,9 @@ pub async fn connect(app: &tauri::AppHandle, p: ConnectParams<'_>) -> AppResult<
         ..Default::default()
     });
 
+    // 从这里开始计时：TCP 连接 + SSH 握手 + 认证，一整段。
+    let started = std::time::Instant::now();
+
     let (host_str, port) = (host.to_string(), port);
     let connect_fut = russh::client::connect(config, (host_str.as_str(), port), handler);
 
@@ -302,6 +305,9 @@ pub async fn connect(app: &tauri::AppHandle, p: ConnectParams<'_>) -> AppResult<
             "服务器拒绝了 {username}@{host}:{port} 的认证"
         )));
     }
+
+    // 认证过了才算数 —— 中途失败的话没什么「建连耗时」可显示。
+    let handshake_ms = started.elapsed().as_millis() as u64;
 
     // shell channel
     let channel = handle
@@ -364,6 +370,7 @@ pub async fn connect(app: &tauri::AppHandle, p: ConnectParams<'_>) -> AppResult<
         username: username.to_string(),
         auth_type,
         host_id,
+        handshake_ms: Some(handshake_ms),
     };
 
     let session = Arc::new(Session {

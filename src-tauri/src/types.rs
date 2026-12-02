@@ -59,6 +59,12 @@ pub struct SessionInfo {
     /// 不是地址 —— 两条配置指向同一台机器时，它们仍然是两台「机器」。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_id: Option<String>,
+    /// 建立连接花了多久（毫秒）。
+    ///
+    /// 量的是「TCP 连接 + SSH 握手 + 认证」这一整段 —— 状态条上
+    /// 显示的「建连 128ms」就是它。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handshake_ms: Option<u64>,
 }
 
 /// 「把这台机器开到一个窗口里」的请求。
