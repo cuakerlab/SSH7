@@ -1,138 +1,88 @@
 #!/usr/bin/env python3
 """生成 SSH7 应用图标源图（1024×1024 PNG，macOS squircle 圆角）。
 
-视觉语言沿用 cindy.cn：Ink 黑底 + 信号红 + 奶白点缀 + 网格叠层 + 裁切角 + 十字准星。
-
-构成：
-- 几何「7」——顶栏右上 45° 裁切角、竖干左右边平行等宽、底脚左下 45° 裁切角
-- 底部左侧小号等宽「// SSH」字标（红 // + 奶白 SSH），呼应界面里的 // 元数据标签
-- 底部右侧细十字准星，呼应 cindy.cn 的取景器元素
-- 整图套 macOS superellipse（squircle）遮罩，角落透明，贴近系统原生图标观感
+采用「方案二：双斜杠信号矩阵 //7」视觉语言：
+Ink 黑底 + 微网格叠层 + 信号红双斜杠 // + Cream 米白斜切角 7 + 光标方块 + 状态绿点 + 角落标尺线。
 """
 
-import os
-
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 S = 1024
+SCALE = S / 200.0
+
 INK = (8, 8, 10)
-RED = (247, 1, 33)
-RED_TOP = (255, 12, 44)      # 「7」顶端，比品牌红略亮一档
-RED_BOT = (228, 0, 26)       # 「7」底端，比品牌红略暗一档
+LINE = (22, 22, 27)
+BRACKET = (52, 52, 61)
+RED_TOP = (255, 16, 48)
+RED_BOT = (232, 0, 28)
 CREAM = (242, 239, 230)
-CREAM_SOFT = (186, 182, 173)
-CREAM_DIM = (108, 105, 99)
-LINE = (19, 19, 24)
-
-# ── 字体 ──────────────────────────────────────────────
-# 优先用 SF Mono（与 App 的等宽字体栈一致），逐个回退。
-FONT_CANDIDATES = [
-    "/System/Library/Fonts/SFNSMono.ttf",
-    "/System/Library/Fonts/Supplemental/Andale Mono.ttf",
-    "/System/Library/Fonts/Menlo.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-    "C:/Windows/Fonts/consola.ttf",
-]
+GREEN = (61, 214, 140)
 
 
-def load_font(size: int):
-    for path in FONT_CANDIDATES:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    return None
+def pt(x: float, y: float) -> tuple[float, float]:
+    return (x * SCALE, y * SCALE)
 
 
-# ── 背景：Ink + 网格 + 径向渐晕 ───────────────────────
+def poly(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    return [pt(x, y) for x, y in points]
+
+
+# ── 背景：Ink + 微网格 + 轻微径向渐晕 ─────────────────
 img = Image.new("RGB", (S, S), INK)
 d = ImageDraw.Draw(img)
 
-GRID = 48
+GRID = int(16 * SCALE)
 for x in range(0, S + 1, GRID):
     d.line([(x, 0), (x, S)], fill=LINE, width=2)
 for y in range(0, S + 1, GRID):
     d.line([(0, y), (S, y)], fill=LINE, width=2)
 
 vignette = Image.radial_gradient("L").resize((S, S), Image.LANCZOS)
-vignette = vignette.point(lambda v: int(v * 0.55))
+vignette = vignette.point(lambda v: int(v * 0.45))
 img = Image.composite(Image.new("RGB", (S, S), (0, 0, 0)), img, vignette)
 d = ImageDraw.Draw(img)
 
-# ── 几何「7」─────────────────────────────────────────
-BAR_TOP = 196          # 顶栏上沿
-BAR_BOT = 336          # 顶栏下沿（厚度 140）
-X_LEFT = 196           # 顶栏左端
-X_RIGHT = 840          # 顶栏右端
-CH_TOP = 56            # 顶栏右上 45° 裁切角
-CH_FOOT = 48           # 底脚左下 45° 裁切角
-FOOT_Y = 836           # 竖干底部
-K = 0.46               # 竖干倾斜系数：每下降 1px 向左平移 K px
-STEM_W = 186           # 竖干水平宽度（左右边平行，恒定）
+# ── 角落标尺发丝线 ────────────────────────────────────
+BW = 6
+for seg in [
+    [(22, 30), (22, 18), (34, 18)],
+    [(166, 18), (182, 18), (182, 34)],
+    [(18, 166), (18, 182), (34, 182)],
+]:
+    d.line(poly(seg), fill=BRACKET, width=BW, joint="curve")
 
-
-def right_x(y: float) -> float:
-    """竖干右边在给定 y 处的 x。"""
-    return X_RIGHT - K * (y - BAR_BOT)
-
-
-def left_x(y: float) -> float:
-    """竖干左边在给定 y 处的 x。"""
-    return right_x(y) - STEM_W
-
-
-seven = [
-    (X_LEFT, BAR_TOP),                  # 顶栏左上
-    (X_RIGHT - CH_TOP, BAR_TOP),        # 顶栏右上（裁切角起点）
-    (X_RIGHT, BAR_TOP + CH_TOP),        # 裁切角
-    (X_RIGHT, BAR_BOT),                 # 顶栏右下 = 竖干右边起点
-    (right_x(FOOT_Y), FOOT_Y),          # 竖干右边到底
-    (left_x(FOOT_Y) + CH_FOOT, FOOT_Y), # 底边
-    (left_x(FOOT_Y - CH_FOOT), FOOT_Y - CH_FOOT),  # 底脚左下斜切
-    (left_x(BAR_BOT), BAR_BOT),         # 竖干左边回到顶栏下沿
-    (X_LEFT, BAR_BOT),                  # 顶栏下沿左端
-]
-
-# 「7」用一层极轻的纵向渐变，避免大色块发闷
-shape = Image.new("L", (S, S), 0)
-ImageDraw.Draw(shape).polygon(seven, fill=255)
+# ── 信号红双斜杠 // 与终端光标块（带轻微纵向渐变）──────
+red_mask = Image.new("L", (S, S), 0)
+rd = ImageDraw.Draw(red_mask)
+rd.polygon(poly([(32, 146), (61, 52), (79, 52), (50, 146)]), fill=255)
+rd.polygon(poly([(59, 146), (88, 52), (106, 52), (77, 146)]), fill=255)
+rd.rectangle([pt(147, 132), pt(165, 146)], fill=255)
 
 grad = np.zeros((S, S, 3), dtype=np.float64)
-span = max(FOOT_Y - BAR_TOP, 1)
+y0, y1 = 52 * SCALE, 146 * SCALE
+span = max(y1 - y0, 1.0)
 for i in range(S):
-    t = min(max((i - BAR_TOP) / span, 0.0), 1.0)
+    t = min(max((i - y0) / span, 0.0), 1.0)
     grad[i, :, :] = np.array(RED_TOP) * (1 - t) + np.array(RED_BOT) * t
 grad_img = Image.fromarray(grad.astype(np.uint8))
-img.paste(grad_img, (0, 0), shape)
+img.paste(grad_img, (0, 0), red_mask)
 d = ImageDraw.Draw(img)
 
-# ── 左下角「// SSH」小字标 ────────────────────────────
-FONT_SIZE = 74
-TRACKING = 6
-BASELINE = 952
-TAG_X = X_LEFT
+# ── Cream 米白硬朗斜切角 7 ────────────────────────────
+d.polygon(
+    poly([
+        (108, 52), (162, 52), (168, 58), (168, 71),
+        (131, 146), (111, 146), (146, 71), (108, 71),
+    ]),
+    fill=CREAM,
+)
 
-font = load_font(FONT_SIZE)
-if font is not None:
-    def tracked(draw, x, y, text, fnt, fill, track):
-        for ch in text:
-            draw.text((x, y), ch, font=fnt, fill=fill, anchor="ls")
-            x += draw.textlength(ch, font=fnt) + track
-        return x
+# ── 右下角状态绿点 ────────────────────────────────────
+cx, cy = pt(171, 171)
+r = 4.2 * SCALE
+d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=GREEN)
 
-    x = tracked(d, TAG_X, BASELINE, "//", font, RED, TRACKING)
-    x += TRACKING
-    tracked(d, x, BASELINE, "SSH", font, CREAM_SOFT, TRACKING)
-else:
-    print("警告：没有找到等宽字体，跳过 // SSH 字标")
-
-# ── 右下角细十字准星 ──────────────────────────────────
-CX, CY = 796, 920
-ARM, STROKE = 44, 6
-d.rectangle([CX - ARM, CY - STROKE // 2, CX + ARM, CY + STROKE // 2], fill=CREAM_DIM)
-d.rectangle([CX - STROKE // 2, CY - ARM, CX + STROKE // 2, CY + ARM], fill=CREAM_DIM)
 
 # ── macOS squircle 遮罩（superellipse，n=5）──────────
 def squircle_alpha(size: int, n: float = 5.0) -> np.ndarray:
@@ -144,7 +94,7 @@ def squircle_alpha(size: int, n: float = 5.0) -> np.ndarray:
     gx = n * dx ** (n - 1) / a
     gy = n * dy ** (n - 1) / a
     grad_mag = np.sqrt(gx**2 + gy**2) + 1e-9
-    dist = (f - 1.0) / grad_mag          # 负值=内部
+    dist = (f - 1.0) / grad_mag
     return np.clip(0.5 - dist, 0.0, 1.0)
 
 
@@ -154,7 +104,7 @@ rgba.putalpha(Image.fromarray((alpha * 255).astype(np.uint8)))
 rgba.save("icon-source.png", "PNG")
 print("icon-source.png written", rgba.size)
 
-# ── 预览：把几个关键尺寸拼在一张图里，方便肉眼检查 ──
+# ── 多尺寸预览条 ──────────────────────────────────────
 PREVIEWS = [32, 64, 128, 256, 512]
 BG = (38, 38, 44)
 strip = Image.new("RGB", (sum(PREVIEWS) + 40 * len(PREVIEWS) + 20, 572), BG)

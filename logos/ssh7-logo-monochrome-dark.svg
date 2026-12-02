@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 120" width="460" height="120" role="img" aria-labelledby="mono-dark-h-title">
+  <title id="mono-dark-h-title">SSH7 Horizontal Logo — Monochrome Dark</title>
+  <!-- 透明底单色深墨版（适合浅色背景、白底文档、黑白打印） -->
+  <g transform="translate(16, 16)">
+    <polygon points="10,76 28,18 39,18 21,76" fill="#08080a" />
+    <polygon points="27,76 45,18 56,18 38,76" fill="#08080a" />
+    <polygon points="58,18 94,18 98,22 98,30 74,76 61,76 84,30 58,30" fill="#08080a" />
+    <rect x="85" y="68" width="11" height="8" fill="#08080a" />
+  </g>
+  <line x1="138" y1="26" x2="138" y2="94" stroke="#08080a" stroke-width="1.5" opacity="0.28" />
+  <g transform="translate(162, 28.5)">
+    <path d="M 7,0 L 38,0 L 38,12 L 13,12 L 13,25 L 34,25 L 40,31 L 40,56 L 33,63 L 0,63 L 0,51 L 27,51 L 27,37 L 6,37 L 0,31 L 0,7 Z" fill="#08080a" />
+    <path d="M 55,0 L 86,0 L 86,12 L 61,12 L 61,25 L 82,25 L 88,31 L 88,56 L 81,63 L 48,63 L 48,51 L 75,51 L 75,37 L 54,37 L 48,31 L 48,7 Z" fill="#08080a" />
+    <path d="M 98,0 L 111,0 L 111,25 L 127,25 L 127,0 L 140,0 L 140,63 L 127,63 L 127,37 L 111,37 L 111,63 L 98,63 Z" fill="#08080a" />
+    <polygon points="150,0 194,0 201,7 201,15 170,63 155,63 185,13 150,13" fill="#08080a" />
+  </g>
+</svg>
