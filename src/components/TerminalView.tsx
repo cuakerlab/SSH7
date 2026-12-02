@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { events, sessionApi, sftpApi } from '../api/bridge'
 import { useDropZone } from '../hooks/useDropZone'
 import { useSettings } from '../store/settings'
+import { useSessions } from '../store/sessions'
 import { transfersFor, useTransfers } from '../store/transfers'
 import { useUi } from '../store/ui'
 
@@ -72,6 +73,21 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
   const sessionIdRef = useRef(sessionId)
   sessionIdRef.current = sessionId
 
+  const patchSession = useSessions((s) => s.patch)
+
+  /**
+   * fit 之后把新尺寸写进会话状态。
+   *
+   * 状态条上那个「120×32」就来自这里 —— 窗口缩放、界面缩放、
+   * 拖动文件面板改宽度，都会走到这儿。
+   */
+  const reportSize = useCallback(
+    (term: XTerm, sessionId: string) => {
+      patchSession(sessionId, { cols: term.cols, rows: term.rows })
+    },
+    [patchSession],
+  )
+
   /* ── 终端生命周期 ─────────────────────────────
      分成两个 effect：
      - 这个只管创建终端，不看 sessionId（所以重连时不会重建）；
@@ -109,6 +125,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       try {
         fit.fit()
         void sessionApi.resize(sessionIdRef.current, term.cols, term.rows)
+        reportSize(term, sessionIdRef.current)
       } catch {
         /* 会话可能已关闭 */
       }
@@ -124,6 +141,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       try {
         fit.fit()
         void sessionApi.resize(sessionIdRef.current, term.cols, term.rows)
+        reportSize(term, sessionIdRef.current)
       } catch {
         /* ignore */
       }
@@ -171,6 +189,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
         try {
           fitRef.current?.fit()
           void sessionApi.resize(sessionId, term.cols, term.rows)
+          reportSize(term, sessionId)
         } catch {
           /* ignore */
         }
@@ -207,10 +226,11 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
     try {
       fitRef.current?.fit()
       void sessionApi.resize(sessionId, term.cols, term.rows)
+      reportSize(term, sessionId)
     } catch {
       /* 会话可能已关闭 */
     }
-  }, [fontSize, sessionId])
+  }, [fontSize, sessionId, reportSize])
 
   /* ── 标签激活时重新 fit + 聚焦 ─────────────── */
   /* 改标签名的时候不能抢焦点：xterm 一聚焦，改名输入框就失焦，
@@ -224,6 +244,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
         fitRef.current?.fit()
         if (termRef.current) {
           void sessionApi.resize(sessionId, termRef.current.cols, termRef.current.rows)
+          reportSize(termRef.current, sessionId)
           termRef.current.focus()
         }
       } catch {
@@ -231,7 +252,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       }
     }, 50)
     return () => window.clearTimeout(t)
-  }, [active, sessionId, renamingSessionId])
+  }, [active, sessionId, renamingSessionId, reportSize])
 
   /* ── 拖拽上传 ─────────────────────────────────
      只在「松手」时触发：拖动过程中只是显示提示层。 */

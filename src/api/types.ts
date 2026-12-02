@@ -95,6 +95,8 @@ export interface SessionInfo {
   authType: AuthType
   /** 来自哪台已保存主机（如果有）—— 多窗口下靠它认人 */
   hostId?: string
+  /** 建立连接花了多久（毫秒）—— 后端量的「TCP + 握手 + 认证」。 */
+  handshakeMs?: number
 }
 
 /** 「把这台机器开到一个窗口里」的请求。 */

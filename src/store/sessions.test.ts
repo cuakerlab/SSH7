@@ -213,3 +213,31 @@ describe('RECONNECT_DELAYS', () => {
     }
   })
 })
+
+describe('状态条要的会话信息', () => {
+  it('能记下终端尺寸、建连耗时与连接时刻', () => {
+    useSessions.getState().begin(base)
+    useSessions.getState().patch('s1', {
+      cols: 120,
+      rows: 32,
+      handshakeMs: 128,
+      connectedAt: 1_700_000_000_000,
+    })
+
+    const s = useSessions.getState().sessions[0]
+    expect(s.cols).toBe(120)
+    expect(s.rows).toBe(32)
+    expect(s.handshakeMs).toBe(128)
+    expect(s.connectedAt).toBe(1_700_000_000_000)
+  })
+
+  it('没量到的字段就缺着，不填零', () => {
+    useSessions.getState().begin(base)
+
+    const s = useSessions.getState().sessions[0]
+    expect(s.cols).toBeUndefined()
+    expect(s.rows).toBeUndefined()
+    expect(s.handshakeMs).toBeUndefined()
+    expect(s.connectedAt).toBeUndefined()
+  })
+})

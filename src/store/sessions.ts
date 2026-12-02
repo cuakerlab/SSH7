@@ -36,6 +36,13 @@ export interface SessionState {
   privateKeyPath?: string
   /** 自动重连已经尝试了几次（用于界面上的「第 N 次尝试」）。 */
   attempt?: number
+  /** 终端的列数与行数 —— 状态条上显示「120×32」。 */
+  cols?: number
+  rows?: number
+  /** 建连耗时（毫秒）—— 后端量的「TCP + 握手 + 认证」。 */
+  handshakeMs?: number
+  /** 连接建立的时刻（epoch 毫秒）—— 用来算「已连 12:34」。 */
+  connectedAt?: number
 }
 
 /**
