@@ -1,6 +1,8 @@
 //! 会话命令：连接、测试、输入、尺寸、断开。
 
-use std::time::Instant;
+use std::io::Read;
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
 
 use tauri::State;
 
@@ -299,42 +301,264 @@ pub async fn session_disconnect(state: State<'_, AppState>, session_id: String) 
     Ok(())
 }
 
+/// 一个候选终端程序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalCandidate {
+    /// 程序名（不带路径 —— 靠 PATH 找）。
+    pub program: &'static str,
+    /// 启动参数。
+    pub args: &'static [&'static str],
+    /// 是「启动器」还是「终端本体」。
+    ///
+    /// - **启动器**：拉起终端后**立刻退出**，退出码代表有没有拉起来
+    ///   （macOS 的 `open -a Terminal`、Windows 的 `wt.exe`）；
+    /// - **终端本体**：一直活到用户关窗口（Windows 的 `cmd.exe`、
+    ///   Linux 的那几款终端模拟器）。
+    ///
+    /// 两者要的判定方式完全不同：启动器看退出码，终端本体只看 spawn 成不成功。
+    pub launcher: bool,
+}
+
+/// macOS 的候选：`open` 拉起系统自带的 Terminal.app。
+const MACOS_CANDIDATES: &[TerminalCandidate] = &[TerminalCandidate {
+    program: "open",
+    args: &["-a", "Terminal"],
+    launcher: true,
+}];
+
+/// Windows 的候选：Windows Terminal 优先，没有就退回 cmd。
+const WINDOWS_CANDIDATES: &[TerminalCandidate] = &[
+    TerminalCandidate {
+        program: "wt.exe",
+        args: &[],
+        launcher: true,
+    },
+    TerminalCandidate {
+        program: "cmd.exe",
+        args: &[],
+        launcher: false,
+    },
+];
+
+/// Linux 的候选：按常见的终端模拟器顺序试。
+const LINUX_CANDIDATES: &[TerminalCandidate] = &[
+    TerminalCandidate {
+        program: "x-terminal-emulator",
+        args: &[],
+        launcher: false,
+    },
+    TerminalCandidate {
+        program: "gnome-terminal",
+        args: &[],
+        launcher: false,
+    },
+    TerminalCandidate {
+        program: "konsole",
+        args: &[],
+        launcher: false,
+    },
+    TerminalCandidate {
+        program: "xfce4-terminal",
+        args: &[],
+        launcher: false,
+    },
+];
+
 /// 本平台依次尝试的终端程序。
 ///
 /// 拆成纯函数是为了能测 —— 真去 spawn 一个终端窗口不适合放进单元测试。
 ///
-/// - macOS：`open -a Terminal`（系统自带，不会没有）；
-/// - Windows：Windows Terminal 优先，没有就退回 `cmd.exe`；
-/// - Linux：按常见的终端模拟器顺序试。
-pub fn terminal_candidates() -> Vec<(&'static str, Vec<&'static str>)> {
+/// 三个清单拆成常量，是为了**任何平台**上都能测全 —— CI 往往只跑一个平台，
+/// 写成 `cfg!` 分支的话，别的平台的清单就没人验了。
+pub fn terminal_candidates() -> Vec<TerminalCandidate> {
     if cfg!(target_os = "macos") {
-        vec![("open", vec!["-a", "Terminal"])]
+        MACOS_CANDIDATES.to_vec()
     } else if cfg!(target_os = "windows") {
-        vec![("wt.exe", vec![]), ("cmd.exe", vec![])]
+        WINDOWS_CANDIDATES.to_vec()
     } else {
-        vec![
-            ("x-terminal-emulator", vec![]),
-            ("gnome-terminal", vec![]),
-            ("konsole", vec![]),
-            ("xfce4-terminal", vec![]),
-        ]
+        LINUX_CANDIDATES.to_vec()
     }
 }
 
-/// 拉起控制台程序。
+/// 启动器最多等多久。
 ///
-/// Windows 上必须显式要一个新控制台 —— GUI 程序直接 spawn 控制台程序
-/// 默认**不弹窗**，`CREATE_NEW_CONSOLE` 就是干这个的。
+/// 启动器（`open` / `wt.exe`）正常是毫秒级退出 —— 三秒还没走，就当它出问题了。
+const LAUNCHER_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// 按候选类型接好 stdio 与平台参数，然后拉起进程。
+///
+/// **启动器的 stdio 不继承 SSH7 自己的流**：SSH7 由 Finder 启动时 stderr 直接丢弃，
+/// 子进程继承过去等于什么都没留下 —— 出错时连原始错误文本都一起消失。
+/// 所以它的 stderr 收进管道，失败原因靠它带回来。
+///
+/// **终端本体的 stdio 归终端自己管** —— 它要的就是一个能用的控制台。
+/// 这里**不能**置空 stdin：Windows 的 cmd.exe 明确不支持重定向 stdin
+/// （`cmd.exe < NUL` 会立刻打印 "Input redirection is not supported" 并退出），
+/// 置空等于把「没装 Windows Terminal 时退回 cmd」这条路直接废掉。
+fn spawn_terminal(
+    cmd: &mut std::process::Command,
+    launcher: bool,
+) -> std::io::Result<std::process::Child> {
+    if launcher {
+        // 启动器的 stderr 收进管道 —— 失败原因要靠它带回来。
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::null());
+    }
+    configure_platform(cmd, launcher);
+    cmd.spawn()
+}
+
+/// 平台特有的拉起参数。
+///
+/// Windows 上 GUI 程序直接 spawn 控制台程序默认**不弹窗**，终端本体要
+/// `CREATE_NEW_CONSOLE` 才有窗口。启动器（`wt.exe`）本身就是 GUI 程序，
+/// 给它新控制台反而会闪一个黑框 —— 所以只有终端本体要这个标志。
 #[cfg(target_os = "windows")]
-fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+fn configure_platform(cmd: &mut std::process::Command, launcher: bool) {
     use std::os::windows::process::CommandExt;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    cmd.creation_flags(CREATE_NEW_CONSOLE).spawn()
+    if !launcher {
+        cmd.creation_flags(CREATE_NEW_CONSOLE);
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
-    cmd.spawn()
+fn configure_platform(_cmd: &mut std::process::Command, _launcher: bool) {}
+
+/// 等启动器退出，返回（退出码，stderr 文本）。
+///
+/// 退出码 `None` = 超时（已经把它杀了）或被信号打断 —— 两种都算失败。
+fn wait_for_launcher(child: &mut Child, timeout: Duration) -> (Option<i32>, String) {
+    // stderr 单独一个线程读：管道写满了，子进程会卡在写上不动。
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Some(mut pipe) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = pipe.read_to_string(&mut buf);
+            let _ = tx.send(buf);
+        });
+    } else {
+        drop(tx);
+    }
+
+    let deadline = Instant::now() + timeout;
+    let mut note = String::new();
+    let exit_code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    // 启动器赖着不走 —— 杀了它，别在后台留个野进程。
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    note = format!("启动器 {} 秒内没有退出", timeout.as_secs());
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => {
+                note = format!("等待启动器退出失败：{e}");
+                break None;
+            }
+        }
+    };
+
+    // 子进程已经退出，管道应该也关了 —— 但不敢无限等（万一是孙进程还攥着）。
+    let mut stderr_text = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+    if !note.is_empty() {
+        stderr_text = if stderr_text.trim().is_empty() {
+            note
+        } else {
+            format!("{note}；{stderr_text}")
+        };
+    }
+    (exit_code, stderr_text)
+}
+
+/// 判定启动器的退出结果。
+///
+/// 抽成纯函数是为了能测 —— 真去 spawn 一个 `open` / `wt.exe` 不适合放进单元测试。
+///
+/// `Err` 里的话是给用户看的失败原因（最终进 `detail`）。
+fn judge_launcher(program: &str, exit_code: Option<i32>, stderr: &str) -> Result<(), String> {
+    let stderr = stderr.trim();
+    match exit_code {
+        Some(0) => Ok(()),
+        Some(code) => {
+            if stderr.is_empty() {
+                Err(format!("{program} 退出码 {code}"))
+            } else {
+                Err(format!("{program} 退出码 {code}：{stderr}"))
+            }
+        }
+        None => {
+            if stderr.is_empty() {
+                Err(format!("{program} 没有正常退出"))
+            } else {
+                Err(format!("{program} 没有正常退出：{stderr}"))
+            }
+        }
+    }
+}
+
+/// 把各候选的失败原因合成一条 detail。
+///
+/// **每一个**原因都要带上 —— 只留最后一个的话，用户看到的会误导他
+/// （他不知道还有别的原因，也就没法自己判断该装什么）。
+fn join_failures(failures: &[String]) -> String {
+    if failures.is_empty() {
+        "系统里没有找到可用的终端程序".into()
+    } else {
+        failures.join("；")
+    }
+}
+
+/// 拉起一个候选终端程序。
+///
+/// - **启动器**：等它退出（带超时），退出码非 0 就算失败。
+/// - **终端本体**：spawn 成功就算成功 —— 它会一直活到用户关窗口。
+fn launch_candidate(candidate: &TerminalCandidate) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(candidate.program);
+    cmd.args(candidate.args);
+
+    let mut child = match spawn_terminal(&mut cmd, candidate.launcher) {
+        Ok(child) => child,
+        Err(e) => return Err(format!("{}: {e}", candidate.program)),
+    };
+
+    if !candidate.launcher {
+        // 终端本体会一直活着 —— 不能在这儿等它退出（更不能等用户关窗口）。
+        // 交给后台线程回收，免得留下僵尸进程。
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return Ok(());
+    }
+
+    let (exit_code, stderr_text) = wait_for_launcher(&mut child, LAUNCHER_TIMEOUT);
+    judge_launcher(candidate.program, exit_code, &stderr_text)
+}
+
+/// 依次试候选终端程序，第一个成功就返回。
+///
+/// 任何一个候选失败都**继续试下一个** —— 目标是「能开一个就行」，
+/// 不是「第一个必须成」。
+fn launch_local_terminal() -> AppResult<()> {
+    let mut failures: Vec<String> = Vec::new();
+
+    for candidate in terminal_candidates() {
+        match launch_candidate(&candidate) {
+            Ok(()) => return Ok(()),
+            Err(reason) => failures.push(reason),
+        }
+    }
+
+    Err(AppError::LaunchFailed(join_failures(&failures)))
 }
 
 /// 拉起本机的终端程序。
@@ -346,27 +570,11 @@ fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<std::proce
 /// 也就不会给这个应用开出一个「前端能执行任意命令」的口子。
 #[tauri::command]
 pub async fn open_local_terminal() -> AppResult<()> {
-    let mut last_missing: Option<String> = None;
-
-    for (program, args) in terminal_candidates() {
-        let mut cmd = std::process::Command::new(program);
-        cmd.args(args);
-        match spawn_detached(&mut cmd) {
-            Ok(_) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // 没装这个 —— 试下一个。
-                last_missing = Some(format!("{program}: {e}"));
-                continue;
-            }
-            Err(e) => {
-                return Err(AppError::LaunchFailed(format!("{program}: {e}")));
-            }
-        }
-    }
-
-    Err(AppError::LaunchFailed(
-        last_missing.unwrap_or_else(|| "系统里没有找到可用的终端程序".into()),
-    ))
+    // 拉起进程、还要等启动器退出（最多 3 秒）是阻塞操作 ——
+    // 丢到阻塞线程池，别占着异步运行时的工作线程。
+    tokio::task::spawn_blocking(launch_local_terminal)
+        .await
+        .map_err(|e| AppError::LaunchFailed(format!("拉起本机终端的任务异常退出：{e}")))?
 }
 
 #[cfg(test)]
@@ -432,34 +640,137 @@ mod tests {
 
 #[cfg(test)]
 mod local_terminal_tests {
-    use super::terminal_candidates;
-    use crate::error::AppError;
+    use super::*;
 
+    /// 候选清单不能空 —— 否则一上来就报错，用户什么都看不到。
     #[test]
     fn 候选列表不为空() {
         assert!(!terminal_candidates().is_empty());
     }
 
+    /// 首选是本平台最常用的那个。
     #[test]
     fn 首选是本平台最常用的那个() {
         let candidates = terminal_candidates();
         let first = candidates.first().expect("候选不能为空");
         if cfg!(target_os = "macos") {
-            assert_eq!(first.0, "open");
-            assert_eq!(first.1, vec!["-a", "Terminal"]);
+            assert_eq!(first.program, "open");
+            assert_eq!(first.args, ["-a", "Terminal"]);
         } else if cfg!(target_os = "windows") {
-            assert_eq!(first.0, "wt.exe");
+            assert_eq!(first.program, "wt.exe");
             // 没有 Windows Terminal 时要能退回 cmd。
-            assert!(candidates.iter().any(|c| c.0 == "cmd.exe"));
+            assert!(candidates.iter().any(|c| c.program == "cmd.exe"));
         } else {
-            assert_eq!(first.0, "x-terminal-emulator");
+            assert_eq!(first.program, "x-terminal-emulator");
         }
     }
 
+    /// **启动器与终端本体的区分必须是对的** —— 判错类型的代价很直接：
+    /// 把终端本体当启动器，它退出前我们就在等它（它不会退出）；
+    /// 把启动器当终端本体，它非零退出我们却当成功（用户看不到任何提示）。
+    ///
+    /// 断言写在三个常量上，所以**任何平台**都能验到全部分支 ——
+    /// CI 往往只跑一个平台，靠 `cfg!` 分支的话另外两个平台就没人验了。
+    #[test]
+    fn 启动器与终端本体的区分是对的() {
+        // macOS：`open` 拉起 Terminal.app 后立刻退出 —— 启动器。
+        assert_eq!(MACOS_CANDIDATES.len(), 1);
+        assert_eq!(MACOS_CANDIDATES[0].program, "open");
+        assert!(
+            MACOS_CANDIDATES[0].launcher,
+            "macOS 的 open 是启动器 —— 它的退出码代表有没有拉起来"
+        );
+
+        // Windows：wt.exe 是启动器，cmd.exe 是终端本体。
+        let windows = |name: &str| {
+            WINDOWS_CANDIDATES
+                .iter()
+                .find(|c| c.program == name)
+                .unwrap_or_else(|| panic!("Windows 的候选里要有 {name}"))
+        };
+        assert!(windows("wt.exe").launcher, "Windows Terminal 是启动器");
+        assert!(
+            !windows("cmd.exe").launcher,
+            "cmd.exe 是终端本体 —— 它会一直活到用户关窗口"
+        );
+
+        // Linux：这几款都是终端本体（x-terminal-emulator 往往只是个转发脚本）。
+        assert!(LINUX_CANDIDATES.iter().all(|c| !c.launcher));
+        for name in [
+            "x-terminal-emulator",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+        ] {
+            let c = LINUX_CANDIDATES
+                .iter()
+                .find(|c| c.program == name)
+                .unwrap_or_else(|| panic!("Linux 的候选里要有 {name}"));
+            assert!(!c.launcher, "{name} 是终端本体");
+        }
+    }
+
+    /// **非零退出码 = 拉起失败** —— 这是最该被当成失败的一类。
+    ///
+    /// macOS 上 `open -a Terminal` 找不到 Terminal.app 时就是这个样子：
+    /// 退出码非 0，stderr 写着「Unable to find application named 'Terminal'」。
+    /// 以前只看「spawn 成功没有」，这种失败会被当成成功 —— 用户既看不到窗口，
+    /// 也看不到「没能打开本机终端」。
+    #[test]
+    fn 非零退出码算失败() {
+        // 退出码 0 —— 拉起来了。
+        assert!(
+            judge_launcher("open", Some(0), "").is_ok(),
+            "退出码 0 算成功"
+        );
+
+        // 退出码非 0 —— 失败，而且要把原始错误文本带出来。
+        let reason = judge_launcher(
+            "open",
+            Some(1),
+            "Unable to find application named 'Terminal'",
+        )
+        .expect_err("退出码非 0 必须是失败");
+        assert!(
+            reason.contains("Unable to find application named 'Terminal'"),
+            "失败原因里要带上原始错误文本：{reason}"
+        );
+
+        // 拿不到退出码（超时 / 被信号打断）—— 同样算失败。
+        assert!(
+            judge_launcher("open", None, "").is_err(),
+            "拿不到退出码也算失败"
+        );
+    }
+
+    /// **失败原因要累加** —— 只留最后一个的话，用户看到的会误导他：
+    /// 他不知道还有别的原因，也就没法自己判断该装什么。
+    #[test]
+    fn 失败原因会累加() {
+        let joined = join_failures(&[
+            "open: 退出码 1".to_string(),
+            "wt.exe: No such file or directory".to_string(),
+        ]);
+        assert!(
+            joined.contains("open: 退出码 1"),
+            "第一个候选的原因要留着：{joined}"
+        );
+        assert!(
+            joined.contains("wt.exe: No such file or directory"),
+            "第二个候选的原因也要留着：{joined}"
+        );
+
+        // 一个候选都没试（正常不会发生）也得有话说，不能是空字符串。
+        assert!(!join_failures(&[]).is_empty());
+    }
+
+    /// 失败提示说的是人话。
     #[test]
     fn 失败提示说的是人话() {
         let e = AppError::LaunchFailed("wt.exe: not found".into());
         assert_eq!(e.to_string(), "没能打开本机终端");
         assert!(e.hint().is_some(), "失败时要给出下一步怎么办");
+        // 原始错误文本进 detail，不进 message。
+        assert_eq!(e.detail().as_deref(), Some("wt.exe: not found"));
     }
 }
