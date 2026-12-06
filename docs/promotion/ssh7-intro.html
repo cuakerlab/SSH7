@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>SSH7</title>
+<style>
+  @font-face { font-family: 'X'; src: local('PingFang SC'); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 900px;
+    background: #08080a;
+    color: #f2efe6;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { padding: 54px 60px 46px; }
+
+  /* 顶部：信号条 + 抬头 */
+  .signal { height: 4px; background: #f70121; width: 88px; margin-bottom: 34px; }
+  .head { display: flex; align-items: center; gap: 26px; }
+  .head img { width: 84px; height: 84px; border-radius: 18px; display: block; }
+  .htitle { font-size: 46px; font-weight: 800; letter-spacing: 2px; line-height: 1.1; }
+  .hsub { margin-top: 10px; font-size: 19px; color: #9a968d; letter-spacing: .5px; }
+  .hsub b { color: #f2efe6; font-weight: 600; }
+  .meta {
+    margin-top: 26px; padding: 14px 18px;
+    border: 1px solid #17171c; border-radius: 10px;
+    background: #0b0b0e;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 14px; color: #9a968d; letter-spacing: .3px;
+  }
+  .meta .r { color: #f70121; }
+
+  .rule { height: 1px; background: #17171c; margin: 34px 0 30px; }
+
+  /* 功能块 */
+  .row { display: flex; gap: 22px; padding: 22px 0; border-bottom: 1px solid #141419; }
+  .row:last-child { border-bottom: none; }
+  .num {
+    flex: 0 0 62px;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 30px; font-weight: 700; color: #f70121;
+    line-height: 1; letter-spacing: -1px;
+  }
+  .num small { display: block; margin-top: 8px; font-size: 12px; font-weight: 500; color: #5f5c56; letter-spacing: 1px; }
+  .body { flex: 1; }
+  .h { font-size: 21px; font-weight: 700; letter-spacing: .6px; }
+  .h em { font-style: normal; color: #f70121; }
+  ul { margin-top: 12px; list-style: none; }
+  li {
+    position: relative; padding-left: 18px; margin-top: 7px;
+    font-size: 15.5px; line-height: 1.65; color: #9a968d;
+  }
+  li::before { content: ""; position: absolute; left: 0; top: 10px; width: 7px; height: 2px; background: #f70121; }
+  li b { color: #f2efe6; font-weight: 600; }
+
+  /* 底部 */
+  .foot { margin-top: 34px; padding-top: 24px; border-top: 1px solid #17171c; }
+  .foot .line {
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 14.5px; color: #f2efe6; letter-spacing: .3px;
+  }
+  .foot .sub { margin-top: 9px; font-size: 14px; color: #5f5c56; }
+  .foot .sub a { color: #9a968d; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="signal"></div>
+
+  <div class="head">
+    <img src="../../icon-source.png" alt="SSH7" />
+    <div>
+      <div class="htitle">SSH7</div>
+      <div class="hsub">简洁、酷炫、跨平台的 <b>SSH 客户端</b> —— 终端、文件、传东西在同一扇窗口</div>
+    </div>
+  </div>
+
+  <div class="meta">
+    Rust + Tauri v2 &nbsp;·&nbsp; MIT 协议 &nbsp;·&nbsp; v1.10.1 &nbsp;·&nbsp;
+    macOS / Windows <span class="r">已发布</span> &nbsp;·&nbsp; Linux <span class="r">装包在路上</span>
+  </div>
+
+  <div class="rule"></div>
+
+  <div class="row">
+    <div class="num">01<small>连接</small></div>
+    <div class="body">
+      <div class="h">连得上，也连得<em>准</em></div>
+      <ul>
+        <li>密码、私钥两种认证，<b>带口令的加密私钥</b>直接能用</li>
+        <li>连之前先测：<b>握手耗时</b>一眼分清「网络不通」和「密码错了」</li>
+        <li>主机密钥变了就拦下，不让你悄悄连上被换过的机器</li>
+        <li>断了自动重连三次；<b>你主动断开的不会再偷偷连回来</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="num">02<small>会话</small></div>
+    <div class="body">
+      <div class="h">一台机器开几条都不冲突</div>
+      <ul>
+        <li>多会话标签页并行，标签能改名、能拖着排序</li>
+        <li>同一台机器开多条会话，<b>克隆会话</b>省得重填凭据</li>
+        <li>主机按<b>分组</b>归拢，右键分组直接建连接，机器能拖进别的组</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="num">03<small>终端</small></div>
+    <div class="body">
+      <div class="h">是个能用的完整终端</div>
+      <ul>
+        <li>256 色、窗口尺寸自适应、链接自动可点、<b>回滚 8000 行</b></li>
+        <li>每个会话一个独立终端，切回来自动对齐尺寸</li>
+        <li>字号 9–24px、界面缩放 85%–150%，快捷键随时加减</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="num">04<small>文件</small></div>
+    <div class="body">
+      <div class="h">传文件不用再开第三个工具</div>
+      <ul>
+        <li>远端目录浏览、新建、上传、下载、递归删除</li>
+        <li><b>把本地文件拖进终端区就上传</b>；拖文件夹会递归建出同样的目录结构</li>
+        <li>面板跟着终端的 <b>cd</b> 走，传输实时显示速度和进度</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="num">05<small>安全</small></div>
+    <div class="body">
+      <div class="h">密码和私钥口令，只进加密库</div>
+      <ul>
+        <li>本地 <b>AES-256-GCM</b> 加密后落盘，<b>绝不写明文</b>，不依赖系统钥匙串</li>
+        <li>主机列表里只有地址、端口、用户名，<b>不含任何秘密</b></li>
+        <li>私钥内容不进任何日志和提示</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="line">github.com/cuakerlab/SSH7</div>
+    <div class="sub">MIT 协议，可自由使用与二次开发 &nbsp;·&nbsp; 本项目认可并感谢 <a href="https://linux.do/">LINUX DO</a> 社区</div>
+  </div>
+</div>
+<script>document.title = document.documentElement.scrollHeight;</script>
+</body>
+</html>
