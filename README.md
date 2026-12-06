@@ -14,6 +14,8 @@
 
 📖 **[使用手册](docs/使用手册.md)** —— 全部功能与故障排查
 
+<p align="center">本项目认可并感谢 <a href="https://linux.do/">LINUX DO</a> 社区</p>
+
 </div>
 
 ---
@@ -176,3 +178,7 @@ npm run tauri build   # 打包当前平台
 ## 许可证
 
 [MIT](LICENSE)
+
+## 认可与致谢
+
+本项目认可并感谢 [LINUX DO](https://linux.do/) 社区，欢迎佬友们来提 Issue 和 PR。
