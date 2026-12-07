@@ -14,9 +14,11 @@
 # ## 现在怎么查
 #
 # 1. **产物在位**：每个平台的产物形态不一样 —— macOS 是 dmg，Windows 是 NSIS
-#    的 .exe。先确认产物确实在那儿、不是空壳。
-# 2. **运行时探针**（macOS）：拿临时 HOME 跑产物，看它到底建了哪个数据目录 ——
+#    的 .exe，Linux 是 deb 与 AppImage。先确认产物确实在那儿、不是空壳。
+# 2. **运行时探针**：拿临时 HOME 跑产物，看它到底建了哪个数据目录 ——
 #    这直接读的是**二进制内嵌的标识符**，跑出来什么就是什么。
+#    macOS 与 Linux 上都能做（Linux 靠 XDG 隔离，需要图形环境）；
+#    Windows 做不了（见下）。
 # 3. **依赖图检查**：确认 `keyring` 那套彻底没了。
 # 4. **逐目标 codegen 自检**：对每个目标跑 Rust 自检（含读内嵌上下文的那几条），
 #    确认权限与标识符在编译期就是对的。
@@ -120,14 +122,30 @@ check_artifacts_present() {
       fi
       ;;
     linux)
-      local dir="$TARGET_DIR/release/bundle"
-      for kind in deb appimage; do
-        if ls "$dir/$kind"/* >/dev/null 2>&1; then
-          note "✓ $kind"
-        else
-          note "跳过 $kind（还没构建）"
-        fi
+      # Linux 的产物目录取决于构建时有没有带 --target：
+      # 带了就落在 target/<triple>/release/bundle/ 下，不带就在 target/release/ 下。
+      # 两种都得查 —— 只查一种，等于在另一种跑法下悄无声息。
+      local found=0
+      for dir in "$TARGET_DIR/release/bundle" "$TARGET_DIR"/*/release/bundle; do
+        [ -d "$dir" ] || continue
+        for kind in deb appimage; do
+          local f
+          for f in "$dir/$kind"/*; do
+            [ -f "$f" ] || continue
+            found=$((found + 1))
+            local size
+            size=$(wc -c <"$f" | tr -d ' ')
+            if [ "$size" -lt "$MIN_SIZE" ]; then
+              bad "$kind 产物太小（${size} 字节）：$(basename "$f") —— 多半没构建完"
+            else
+              note "✓ $(basename "$(dirname "$dir")") ${kind}：$(basename "$f")（$((size / 1024 / 1024)) MB）"
+            fi
+          done
+        done
       done
+      # 一个都没有就是打包没成功 —— 这条必须判红，
+      # 否则「Linux 版发出来了」只是一句没人验证过的话。
+      [ "$found" -ge 1 ] || bad "既没有 deb 也没有 AppImage —— 打包多半没成功"
       ;;
   esac
 }
@@ -177,6 +195,48 @@ probe_identifier_macos() {
   HOME="$home" SSH7_LOG=off run_briefly "$bin"
   local made
   made="$(ls "$home/Library/Application Support" 2>/dev/null | head -1)"
+  rm -rf "$home"
+
+  judge_probe "$label" "$made"
+}
+
+# Linux 上的运行时探针。
+#
+# 跟 Windows 不同，Linux 的数据目录走 XDG（`$XDG_CONFIG_HOME` 或
+# `$HOME/.config`），**可以隔离** —— 给它一个临时 HOME，它就会把配置目录
+# 建在临时目录里，不会碰到用户真实的数据。
+#
+# 所以 Linux 上探针是真能跑的（需要图形环境，CI 里用 xvfb）。
+# 跑不起来（缺 xvfb、缺依赖）时由 judge_probe 记 ⚠，不判红 ——
+# 探针是加分项，不是发版的前提。
+probe_identifier_linux() {
+  local label="$1" bin="$2"
+  [ -f "$bin" ] || {
+    note "跳过 ${label}（还没构建）"
+    return
+  }
+
+  local home
+  home="$(mktemp -d "${TMPDIR:-/tmp}/ssh7-probe.XXXXXX")"
+  mkdir -p "$home/.config"
+
+  # xvfb 给它一个虚拟显示 —— Tauri 在 Linux 上要 GTK，没显示起不来。
+  #
+  # 注意：xvfb-run 后面跟的必须是**真实可执行文件**，不能是 shell 函数
+  # （run_briefly 是本脚本的函数，xvfb-run 执行不了它）。
+  # 所以这里直接跑二进制，超时自己管。
+  local timeout_bin="timeout 15"
+  command -v timeout >/dev/null 2>&1 || timeout_bin=""
+  if command -v xvfb-run >/dev/null 2>&1; then
+    HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
+      $timeout_bin xvfb-run -a "$bin" >/dev/null 2>&1
+  else
+    HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
+      run_briefly "$bin" >/dev/null 2>&1
+  fi
+
+  local made
+  made="$(ls "$home/.config" 2>/dev/null | head -1)"
   rm -rf "$home"
 
   judge_probe "$label" "$made"
@@ -257,6 +317,14 @@ if [ "$HOST_OS" = "macos" ]; then
   # 只构建宿主架构时（没有 --target），产物落在 target/release/ 下。
   probe_identifier_macos "宿主架构产物" "$TARGET_DIR/release/ssh7"
   probe_identifier_macos "已安装的 /Applications/SSH7.app" "/Applications/SSH7.app/Contents/MacOS/SSH7"
+elif [ "$HOST_OS" = "linux" ]; then
+  # Linux 的数据目录走 XDG，能用临时 HOME 隔离 —— 探针是真能跑的。
+  # 产物可能在 target/release/ 下，也可能在 target/<triple>/release/ 下，
+  # 两种都探。
+  for bin in "$TARGET_DIR"/*/release/ssh7 "$TARGET_DIR/release/ssh7"; do
+    [ -f "$bin" ] || continue
+    probe_identifier_linux "$(basename "$(dirname "$bin")")" "$bin"
+  done
 else
   note "⚠ ${HOST_OS}：跳过运行时探针 —— 数据目录走 WinAPI 的 known-folder，"
   note "  环境变量重定向不了，没法隔离。标识符改由下面第 4 步的编译期自检钉住。"
@@ -296,7 +364,9 @@ case "$HOST_OS" in
       awk '{print "     " $9 "  " $5}' || true
     ;;
   *)
-    ls -lh "$TARGET_DIR"/release/bundle/*/* 2>/dev/null |
+    # Linux：产物可能在 target/release/ 下，也可能在 target/<triple>/release/ 下
+    # （取决于构建时带没带 --target）—— 两种都列出来。
+    ls -lh "$TARGET_DIR"/release/bundle/*/* "$TARGET_DIR"/*/release/bundle/*/* 2>/dev/null |
       awk '{print "     " $9 "  " $5}' || true
     ;;
 esac

@@ -104,9 +104,81 @@ jobs:
           path: dist-release/*.exe
           if-no-files-found: error
 
+  linux:
+    name: Linux · x64 (AppImage + deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 显式指定目标：产物落在 target/x86_64-unknown-linux-gnu/ 下，
+      # 跟 macOS 那边一样，这样产物自检里的 `cargo test --target` 能复用同一份编译，
+      # 不会为了跑自检再全量重编一遍。
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # Tauri v2 在 Linux 上需要这些系统库；
+      # russh 使用 ring 后端，因此不需要 cmake。
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            xvfb
+          # appimagetool 本身是个 AppImage，跑它要 FUSE。
+          # Ubuntu 24.04 把包名改成了 libfuse2t64 —— 两个都试一次。
+          sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64
+
+      - run: npm ci
+      - run: npm run build
+
+      # 产物自检里那步 `cargo test` 是**离线**跑的（CARGO_NET_OFFLINE=true），
+      # 免得自检在 CI 上联网失败。先把依赖（含 dev-dependencies）都拉下来。
+      - name: cargo fetch
+        working-directory: src-tauri
+        run: cargo fetch --locked
+
+      - name: cargo tauri build
+        run: npm run tauri build -- --target x86_64-unknown-linux-gnu --bundles appimage,deb
+
+      # 产物自检在 Linux 上查的是「东西在不在」+「编译期标识符对不对」，
+      # 运行时探针要图形环境（xvfb），跑不起来只记 ⚠ 不判红。
+      - name: Verify artifacts
+        run: ./scripts/check-artifacts.sh
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist-release
+          find src-tauri/target -path '*release/bundle/appimage/*.AppImage' -exec cp {} dist-release/ \;
+          find src-tauri/target -path '*release/bundle/deb/*.deb' -exec cp {} dist-release/ \;
+          ls -lh dist-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssh7-linux
+          path: dist-release/*
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
       # 各平台的产物**各自**上传，再在这里汇总 ——

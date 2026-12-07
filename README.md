@@ -133,7 +133,29 @@
 
 ### Linux
 
-代码每次提交都会在 Linux 上编译并跑完整套测试，装包还在路上。
+下载 [Releases](https://github.com/cuakerlab/SSH7/releases) 里的 `.AppImage` 或 `.deb`。
+
+| 文件 | 适用机器 |
+|---|---|
+| `SSH7_x.y.z_x86_64.AppImage` | 64 位 Linux（x86_64）—— 下载后给执行权限，双击即用 |
+| `SSH7_x.y.z_amd64.deb` | Ubuntu / Debian 系 —— `sudo apt install ./SSH7_x.y.z_amd64.deb` |
+
+AppImage 是绿色包，不往系统里装东西：
+
+```bash
+chmod +x SSH7_x.y.z_x86_64.AppImage
+./SSH7_x.y.z_x86_64.AppImage
+```
+
+首次运行可能提示缺少几个系统库（Debian / Ubuntu 系）：
+
+```bash
+sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-1
+```
+
+装不上也能跑，代价是文件选择对话框和托盘图标可能不工作。
+
+数据在 `~/.config/com.cuakerlab.ssh7/`，与 macOS、Windows 是同一套格式。
 
 ## 五分钟上手
 

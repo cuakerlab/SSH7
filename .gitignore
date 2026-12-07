@@ -25,3 +25,6 @@ yarn-error.log*
 
 # 图标预览（由 scripts/make-icon.py 生成，不入库）
 icon-preview.png
+
+# 本地 Docker 验证用的临时脚本（不入库）
+.docker-tmp/

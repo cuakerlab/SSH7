@@ -121,6 +121,66 @@ jobs:
             src-tauri/target/release/bundle/macos/*.app
           if-no-files-found: error
 
+  bundle-linux:
+    name: Bundle · Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # 与 release.yml 的 linux job 保持一致 ——
+      # 少装一个依赖，两个 job 就会给出两种不同的结论。
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            xvfb
+          sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64
+
+      - run: npm ci
+      - run: npm run build
+
+      # 产物自检里那步 `cargo test` 是**离线**跑的（CARGO_NET_OFFLINE=true）。
+      # 先把依赖（含 dev-dependencies）都拉下来，免得自检在 CI 上因离线失败。
+      - name: cargo fetch
+        working-directory: src-tauri
+        run: cargo fetch --locked
+
+      - name: cargo tauri build
+        run: npm run tauri build -- --target x86_64-unknown-linux-gnu --bundles appimage,deb
+
+      - name: Verify artifacts
+        run: ./scripts/check-artifacts.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssh7-linux
+          path: |
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+          if-no-files-found: error
+
   bundle-windows:
     name: Bundle · Windows
     runs-on: windows-latest

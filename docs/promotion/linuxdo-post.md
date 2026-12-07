@@ -1,6 +1,6 @@
 # SSH7 · linux.do 开源推广帖发稿
 
-> 项目：https://github.com/cuakerlab/SSH7 （MIT · v1.10.1 · Rust + Tauri v2）
+> 项目：https://github.com/cuakerlab/SSH7 （MIT · v1.11.0 · Rust + Tauri v2）
 > 本文件是**发稿用草稿**，不是自动发帖脚本。发帖动作需要你本人在浏览器里完成。
 
 ---
