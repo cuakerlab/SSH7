@@ -240,18 +240,35 @@ probe_identifier_linux() {
   #
   # 注意：xvfb-run 后面跟的必须是**真实可执行文件**，不能是 shell 函数
   # （run_briefly 是本脚本的函数，xvfb-run 执行不了它）。
-  # 所以这里直接跑二进制，超时自己管。
+  #
+  # 等待方式是**轮询**而不是干等满整个超时：
+  # 配置目录一建出来，探针就成了，不用接着等。
+  #
+  # 超时给到 60 秒：CI 的机器负载高，WebKit 初始化比本地慢得多 ——
+  # 固定 15 秒太紧，会在产物明明好着的时候误报「探针没跑起来」。
+  # 那种误报比没有探针更糟：它让人以为探针查过，其实没查到。
   #
   # 产物跑不起来时把它的输出留下来 —— 一句「探针没跑起来」不顶用，
   # 得知道是缺库、缺显示，还是别的。
   local log="$home/probe.log"
-  local timeout_bin="timeout 15"
+  local timeout_bin="timeout 60"
   command -v timeout >/dev/null 2>&1 || timeout_bin=""
   HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
-    $timeout_bin xvfb-run -a "$bin" >"$log" 2>&1
+    $timeout_bin xvfb-run -a "$bin" >"$log" 2>&1 &
+  local pid=$!
 
-  local made
-  made="$(ls "$home/.config" 2>/dev/null | head -1)"
+  local made=""
+  local waited=0
+  while [ "$waited" -lt 60 ]; do
+    made="$(ls "$home/.config" 2>/dev/null | head -1)"
+    [ -n "$made" ] && break
+    # 产物自己退了还没建目录 —— 那就是真的起不来，不用再等。
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+    waited=$((waited + 1))
+  done
+  kill "$pid" 2>/dev/null
+
   if [ -z "$made" ] && [ -s "$log" ]; then
     note "  产物输出："
     tail -5 "$log" | sed 's/^/    /'
