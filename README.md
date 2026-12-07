@@ -150,7 +150,7 @@ chmod +x SSH7_x.y.z_amd64.AppImage
 首次运行可能提示缺少几个系统库（Debian / Ubuntu 系）：
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-1
+sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
 ```
 
 装不上也能跑，代价是文件选择对话框和托盘图标可能不工作。
