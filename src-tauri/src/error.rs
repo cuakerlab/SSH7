@@ -24,6 +24,8 @@ pub enum ErrorCode {
     Io,
     LaunchFailed,
     InvalidInput,
+    /// 对端在握手阶段就把连接掐断了（TCP RST / 挂断）。
+    ConnectionReset,
     Internal,
 }
 
@@ -44,6 +46,7 @@ impl ErrorCode {
             ErrorCode::Io => "IO",
             ErrorCode::LaunchFailed => "LAUNCH_FAILED",
             ErrorCode::InvalidInput => "INVALID_INPUT",
+            ErrorCode::ConnectionReset => "CONNECTION_RESET",
             ErrorCode::Internal => "INTERNAL",
         }
     }
@@ -110,6 +113,13 @@ pub enum AppError {
     #[error("参数不合法")]
     InvalidInput(String),
 
+    /// 对端在 SSH 握手开始前就断开了连接。
+    ///
+    /// 常见于：地址写错、目标机器没开机、中间的防火墙 / VPN / 代理
+    /// 把连接掐了、或者对方根本不是 SSH 服务。
+    #[error("连接被对端重置")]
+    ConnectionReset(String),
+
     #[error("内部错误")]
     Internal(String),
 }
@@ -131,6 +141,7 @@ impl AppError {
             AppError::Io(_) => ErrorCode::Io,
             AppError::LaunchFailed(_) => ErrorCode::LaunchFailed,
             AppError::InvalidInput(_) => ErrorCode::InvalidInput,
+            AppError::ConnectionReset(_) => ErrorCode::ConnectionReset,
             AppError::Internal(_) => ErrorCode::Internal,
         }
     }
@@ -158,6 +169,9 @@ impl AppError {
                 "确认系统里装了终端程序（macOS 自带 Terminal，Windows 用 Terminal 或 cmd）".into()
             }
             AppError::InvalidInput(_) => "修正表单中的字段后再试".into(),
+            AppError::ConnectionReset(_) => {
+                "对方在 SSH 握手开始前就断开了连接：确认地址与端口是否正确，以及是否被防火墙、VPN 或代理拦截".into()
+            }
             AppError::Internal(_) => "重试一次；若仍失败，请把下方的错误详情一并反馈".into(),
         })
     }
@@ -179,6 +193,7 @@ impl AppError {
             | AppError::Io(d)
             | AppError::LaunchFailed(d)
             | AppError::InvalidInput(d)
+            | AppError::ConnectionReset(d)
             | AppError::Internal(d) => d,
         };
         let trimmed = raw.trim();
@@ -220,9 +235,17 @@ pub fn map_ssh_error(err: &russh::Error) -> AppError {
         E::IO(e) => match e.kind() {
             std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => AppError::Timeout,
             std::io::ErrorKind::ConnectionRefused => AppError::ConnectionRefused(e.to_string()),
-            std::io::ErrorKind::NetworkUnreachable => AppError::NetworkUnreachable(e.to_string()),
+            std::io::ErrorKind::NetworkUnreachable | std::io::ErrorKind::HostUnreachable => {
+                AppError::NetworkUnreachable(e.to_string())
+            }
             std::io::ErrorKind::NotFound => AppError::DnsFailed(e.to_string()),
             std::io::ErrorKind::PermissionDenied => AppError::PermissionDenied(e.to_string()),
+            // 对端在 SSH 握手开始前就把连接掐断了 —— 不是认证问题，
+            // 也不是应用自己的 bug。归到 Internal 等于什么都没说。
+            std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::UnexpectedEof => AppError::ConnectionReset(e.to_string()),
             _ => AppError::Internal(e.to_string()),
         },
         E::ConnectionTimeout => AppError::Timeout,
@@ -232,8 +255,84 @@ pub fn map_ssh_error(err: &russh::Error) -> AppError {
             "服务器主机密钥与第 {line} 行的记录不一致，可能遭遇中间人攻击"
         )),
         E::Keys(k) => AppError::KeyInvalid(k.to_string()),
-        E::HUP => AppError::Internal("连接被对端关闭".into()),
-        E::Disconnect => AppError::Internal("连接被对端断开".into()),
+        // 对端挂断连接：和「被重置」是同一类问题（握手没走完就断了）。
+        E::HUP => AppError::ConnectionReset("连接被对端关闭".into()),
+        E::Disconnect => AppError::ConnectionReset("连接被对端断开".into()),
         other => AppError::Internal(format!("{other:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error as IoError, ErrorKind};
+
+    fn io_err(kind: ErrorKind) -> russh::Error {
+        russh::Error::IO(IoError::new(kind, "boom"))
+    }
+
+    /// 握手前被对端重置 —— 必须有自己的错误码，不能是「内部错误」。
+    #[test]
+    fn connection_reset_gets_its_own_code() {
+        let e = map_ssh_error(&io_err(ErrorKind::ConnectionReset));
+        assert_eq!(e.code(), ErrorCode::ConnectionReset);
+        assert_eq!(e.to_string(), "连接被对端重置");
+        // 技术细节要留着：界面上要能看到「Connection reset by peer」。
+        assert!(e.detail().is_some());
+    }
+
+    #[test]
+    fn peer_hangup_is_not_internal() {
+        for kind in [
+            ErrorKind::ConnectionAborted,
+            ErrorKind::BrokenPipe,
+            ErrorKind::UnexpectedEof,
+        ] {
+            let e = map_ssh_error(&io_err(kind));
+            assert_eq!(e.code(), ErrorCode::ConnectionReset, "kind={kind:?}");
+        }
+    }
+
+    #[test]
+    fn russh_disconnect_is_not_internal() {
+        assert_eq!(
+            map_ssh_error(&russh::Error::Disconnect).code(),
+            ErrorCode::ConnectionReset
+        );
+        assert_eq!(
+            map_ssh_error(&russh::Error::HUP).code(),
+            ErrorCode::ConnectionReset
+        );
+    }
+
+    /// 真正不可达 / 拒绝连接的老映射不能被改坏。
+    #[test]
+    fn existing_network_mappings_are_kept() {
+        assert_eq!(
+            map_ssh_error(&io_err(ErrorKind::ConnectionRefused)).code(),
+            ErrorCode::ConnectionRefused
+        );
+        assert_eq!(
+            map_ssh_error(&io_err(ErrorKind::NetworkUnreachable)).code(),
+            ErrorCode::NetworkUnreachable
+        );
+        assert_eq!(
+            map_ssh_error(&io_err(ErrorKind::TimedOut)).code(),
+            ErrorCode::Timeout
+        );
+        assert_eq!(
+            map_ssh_error(&io_err(ErrorKind::NotFound)).code(),
+            ErrorCode::DnsFailed
+        );
+    }
+
+    /// 错误载荷里必须带上 detail，否则界面无从解释「为什么失败」。
+    #[test]
+    fn payload_carries_detail() {
+        let payload = map_ssh_error(&io_err(ErrorKind::ConnectionReset)).payload();
+        assert_eq!(payload.code, "CONNECTION_RESET");
+        assert_eq!(payload.message, "连接被对端重置");
+        assert!(payload.hint.is_some());
+        assert!(payload.detail.is_some());
     }
 }

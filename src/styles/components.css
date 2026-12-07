@@ -964,6 +964,17 @@
   font-size: calc(11px * var(--ui-scale));
   line-height: 1.55;
 }
+/* 技术细节：后端给的原始错误文本，排查问题时全靠它。 */
+.callout-detail {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--red-line);
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--ui-scale));
+  color: var(--cream-3);
+  line-height: 1.45;
+  word-break: break-all;
+}
 
 /* ── 欢迎屏 ───────────────────────────────── */
 

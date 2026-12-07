@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { sessionApi } from '../api/bridge'
 import type { AuthType, ConnectRequest, HostSaveRequest, SavedHost, TestResult } from '../api/types'
 import { DEFAULT_PRIVATE_KEY_PATH, initialPrivateKeyPath } from '../lib/connectDefaults'
+import { describeError } from '../lib/errorDisplay'
 import { useHosts } from '../store/hosts'
 import { useUi } from '../store/ui'
 
@@ -62,7 +63,8 @@ export default function ConnectDialog({
   const [connecting, setConnecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testResult, setTestResult] = useState<TestResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  /** 连接失败时显示的提示：标题 + 技术细节。 */
+  const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
 
   // 已经建过的分组，输入框可以直接选；输入新名字就是新建一个分组。
   const groups = useHosts((s) => s.groups)
@@ -147,20 +149,20 @@ export default function ConnectDialog({
 
   const validate = (): boolean => {
     if (!form.host.trim()) {
-      setError('请填写主机地址')
+      setError({ message: '请填写主机地址' })
       return false
     }
     if (!form.username.trim()) {
-      setError('请填写用户名')
+      setError({ message: '请填写用户名' })
       return false
     }
     if (form.authType === 'privateKey' && !form.privateKeyPath.trim()) {
-      setError('请填写私钥路径')
+      setError({ message: '请填写私钥路径' })
       return false
     }
     const port = Number.parseInt(form.port, 10)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      setError('端口需在 1–65535 之间')
+      setError({ message: '端口需在 1–65535 之间' })
       return false
     }
     return true
@@ -175,13 +177,15 @@ export default function ConnectDialog({
       const res = await sessionApi.test(buildRequest())
       setTestResult(res)
     } catch (e) {
-      const payload = e as { message?: string; hint?: string }
+      const payload = e as { message?: string; hint?: string; detail?: string }
       setTestResult({
         ok: false,
         error: {
           code: 'INTERNAL',
           message: payload.message ?? String(e),
           hint: payload.hint,
+          // 技术细节也要留着 —— 它才是「到底为什么失败」的答案。
+          detail: payload.detail,
         },
       })
     } finally {
@@ -197,7 +201,11 @@ export default function ConnectDialog({
     try {
       await onSubmit(buildRequest())
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const payload = err as { message?: string; detail?: string }
+      setError({
+        message: payload?.message ?? String(err),
+        detail: payload?.detail,
+      })
       setConnecting(false)
     }
   }
@@ -239,10 +247,17 @@ export default function ConnectDialog({
     try {
       await onSaveOnly(buildSavePayload())
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const payload = err as { message?: string; detail?: string }
+      setError({
+        message: payload?.message ?? String(err),
+        detail: payload?.detail,
+      })
       setSaving(false)
     }
   }
+
+  /** 测试失败时后端给的结构化错误（标题 / 建议 / 技术细节）。 */
+  const testError = describeError(testResult?.error)
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -413,9 +428,10 @@ export default function ConnectDialog({
                 <div className="callout-title">
                   {testResult.ok
                     ? `连接成功 · ${testResult.latencyMs ?? '—'} ms`
-                    : (testResult.error?.message ?? '连接失败')}
+                    : testError.title}
                 </div>
-                {testResult.error?.hint && <div className="callout-hint">{testResult.error.hint}</div>}
+                {testError.hint && <div className="callout-hint">{testError.hint}</div>}
+                {testError.detail && <div className="callout-detail">{testError.detail}</div>}
               </div>
             </div>
           )}
@@ -423,7 +439,10 @@ export default function ConnectDialog({
           {error && (
             <div className="callout is-err">
               <Icon name="alert" size={12} />
-              <div className="callout-title">{error}</div>
+              <div>
+                <div className="callout-title">{error.message}</div>
+                {error.detail && <div className="callout-detail">{error.detail}</div>}
+              </div>
             </div>
           )}
 
