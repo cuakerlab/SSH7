@@ -220,23 +220,42 @@ probe_identifier_linux() {
   home="$(mktemp -d "${TMPDIR:-/tmp}/ssh7-probe.XXXXXX")"
   mkdir -p "$home/.config"
 
+  # 探针要真跑起来，得有两样东西：
+  #   1. GTK 运行时（Tauri 在 Linux 上要 libgdk-3 等）
+  #   2. 一个显示环境（xvfb 给个虚拟的）
+  # 缺了任何一个，产物都跑不起来 —— 与其记一句没头没尾的 ⚠，
+  # 不如把缺什么说清楚。
+  local missing=""
+  command -v xvfb-run >/dev/null 2>&1 || missing="xvfb-run"
+  if ! ldconfig -p 2>/dev/null | grep -q "libgdk-3"; then
+    missing="${missing}${missing:+, }libgdk-3"
+  fi
+  if [ -n "$missing" ]; then
+    note "⚠ ${label}：探针跑不起来（缺 ${missing}）—— 标识符未验证"
+    rm -rf "$home"
+    return
+  fi
+
   # xvfb 给它一个虚拟显示 —— Tauri 在 Linux 上要 GTK，没显示起不来。
   #
   # 注意：xvfb-run 后面跟的必须是**真实可执行文件**，不能是 shell 函数
   # （run_briefly 是本脚本的函数，xvfb-run 执行不了它）。
   # 所以这里直接跑二进制，超时自己管。
+  #
+  # 产物跑不起来时把它的输出留下来 —— 一句「探针没跑起来」不顶用，
+  # 得知道是缺库、缺显示，还是别的。
+  local log="$home/probe.log"
   local timeout_bin="timeout 15"
   command -v timeout >/dev/null 2>&1 || timeout_bin=""
-  if command -v xvfb-run >/dev/null 2>&1; then
-    HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
-      $timeout_bin xvfb-run -a "$bin" >/dev/null 2>&1
-  else
-    HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
-      run_briefly "$bin" >/dev/null 2>&1
-  fi
+  HOME="$home" XDG_CONFIG_HOME="$home/.config" SSH7_LOG=off \
+    $timeout_bin xvfb-run -a "$bin" >"$log" 2>&1
 
   local made
   made="$(ls "$home/.config" 2>/dev/null | head -1)"
+  if [ -z "$made" ] && [ -s "$log" ]; then
+    note "  产物输出："
+    tail -5 "$log" | sed 's/^/    /'
+  fi
   rm -rf "$home"
 
   judge_probe "$label" "$made"
@@ -320,10 +339,15 @@ if [ "$HOST_OS" = "macos" ]; then
 elif [ "$HOST_OS" = "linux" ]; then
   # Linux 的数据目录走 XDG，能用临时 HOME 隔离 —— 探针是真能跑的。
   # 产物可能在 target/release/ 下，也可能在 target/<triple>/release/ 下，
-  # 两种都探。
+  # 两种都探。标签取 target 下的那一层目录名（triple），别取 "release" ——
+  # 那玩意儿每种构建方式都一样，看不出探的是哪个产物。
   for bin in "$TARGET_DIR"/*/release/ssh7 "$TARGET_DIR/release/ssh7"; do
     [ -f "$bin" ] || continue
-    probe_identifier_linux "$(basename "$(dirname "$bin")")" "$bin"
+    # 标签取 target 下的那一层目录名（triple），别取 "release" ——
+    # 那玩意儿每种构建方式都一样，看不出探的是哪个产物。
+    probe_label="$(basename "$(dirname "$(dirname "$bin")")")"
+    [ "$probe_label" = "release" ] && probe_label="宿主架构"
+    probe_identifier_linux "$probe_label" "$bin"
   done
 else
   note "⚠ ${HOST_OS}：跳过运行时探针 —— 数据目录走 WinAPI 的 known-folder，"

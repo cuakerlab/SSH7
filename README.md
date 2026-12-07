@@ -137,14 +137,14 @@
 
 | 文件 | 适用机器 |
 |---|---|
-| `SSH7_x.y.z_x86_64.AppImage` | 64 位 Linux（x86_64）—— 下载后给执行权限，双击即用 |
+| `SSH7_x.y.z_amd64.AppImage` | 64 位 Linux（x86_64）—— 下载后给执行权限，双击即用 |
 | `SSH7_x.y.z_amd64.deb` | Ubuntu / Debian 系 —— `sudo apt install ./SSH7_x.y.z_amd64.deb` |
 
 AppImage 是绿色包，不往系统里装东西：
 
 ```bash
-chmod +x SSH7_x.y.z_x86_64.AppImage
-./SSH7_x.y.z_x86_64.AppImage
+chmod +x SSH7_x.y.z_amd64.AppImage
+./SSH7_x.y.z_amd64.AppImage
 ```
 
 首次运行可能提示缺少几个系统库（Debian / Ubuntu 系）：
