@@ -2,6 +2,18 @@ import { create } from 'zustand'
 
 import type { AppErrorPayload } from '../api/types'
 
+/**
+ * 正在改名的目标。
+ *
+ * 标签标题与会话名是两回事 —— 分屏之后一个标签代表一组会话，
+ * 所以要带着「改的是哪一种」一起记。
+ */
+export interface RenamingTarget {
+  kind: 'tab' | 'pane'
+  /** 标签 id 或会话 uid */
+  id: string
+}
+
 /** 一条界面通知。 */
 export interface Toast {
   id: string
@@ -19,8 +31,8 @@ interface UiStore {
   filePanelOpen: boolean
   /** 侧边栏里当前选中的主机（单击只选中，不建立连接）。 */
   selectedHostId: string | null
-  /** 正在改名的会话 id（null 表示没有）。改名期间终端不许抢焦点。 */
-  renamingSessionId: string | null
+  /** 正在改名的目标（null 表示没有）。改名期间终端不许抢焦点。 */
+  renamingTarget: RenamingTarget | null
   /** 确认框是否开着。开着时下层对话框的 Esc 让位给它。 */
   confirmOpen: boolean
   push: (t: Omit<Toast, 'id'>) => void
@@ -28,7 +40,7 @@ interface UiStore {
   toggleSidebar: () => void
   setFilePanel: (open: boolean) => void
   setSelectedHost: (id: string | null) => void
-  setRenamingSession: (id: string | null) => void
+  setRenamingTarget: (target: RenamingTarget | null) => void
   setConfirmOpen: (open: boolean) => void
   /** 把结构化错误转成通知 */
   reportError: (title: string, e: AppErrorPayload | Error) => void
@@ -41,7 +53,7 @@ export const useUi = create<UiStore>((set, get) => ({
   sidebarCollapsed: false,
   filePanelOpen: false,
   selectedHostId: null,
-  renamingSessionId: null,
+  renamingTarget: null,
   confirmOpen: false,
 
   push: (t) => {
@@ -61,7 +73,7 @@ export const useUi = create<UiStore>((set, get) => ({
 
   setSelectedHost: (id) => set({ selectedHostId: id }),
 
-  setRenamingSession: (id) => set({ renamingSessionId: id }),
+  setRenamingTarget: (target: RenamingTarget | null) => set({ renamingTarget: target }),
 
   setConfirmOpen: (open) => set({ confirmOpen: open }),
 

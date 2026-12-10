@@ -22,6 +22,7 @@ import Sidebar from './components/Sidebar'
 import StatusBar from './components/StatusBar'
 import TerminalView from './components/TerminalView'
 import Toasts from './components/Toasts'
+import { leaves } from './lib/splitTree'
 import { useDrop } from './store/drop'
 import { useHosts } from './store/hosts'
 import {
@@ -61,14 +62,28 @@ function toAppError(e: unknown): AppErrorPayload {
   }
 }
 
+/**
+ * 由后端的 session id 找到会话的 uid。
+ *
+ * **uid 才是界面层的身份** —— 后端每次连接都会换 session id，
+ * 而 uid 永远不变（终端组件的存活依据就是它）。
+ */
+function uidOfSessionId(sessionId: string): string | undefined {
+  return useSessions.getState().sessions.find((s) => s.id === sessionId)?.uid
+}
+
 export default function App() {
   const sessions = useSessions((s) => s.sessions)
-  const activeId = useSessions((s) => s.activeId)
+  const tabs = useSessions((s) => s.tabs)
+  const activeUid = useSessions((s) => s.activeUid)
   const beginSession = useSessions((s) => s.begin)
   const patchSession = useSessions((s) => s.patch)
   const replaceSession = useSessions((s) => s.replace)
-  const removeSession = useSessions((s) => s.remove)
-  const setActive = useSessions((s) => s.setActive)
+  const openTab = useSessions((s) => s.openTab)
+  const renameTab = useSessions((s) => s.renameTab)
+  const closePane = useSessions((s) => s.closePane)
+  const focusPane = useSessions((s) => s.focusPane)
+  const activateTab = useSessions((s) => s.activateTab)
 
   const hosts = useHosts((s) => s.hosts)
   const loadHosts = useHosts((s) => s.load)
@@ -79,10 +94,10 @@ export default function App() {
   const setFilePanel = useUi((s) => s.setFilePanel)
   const reportError = useUi((s) => s.reportError)
   const push = useUi((s) => s.push)
-  /* 正在改名的会话（标签栏双击或右键菜单触发）。
+  /* 正在改名的目标（标签标题或会话名）。
      放在 store 里，终端才知道「这会儿别抢焦点」。 */
-  const renamingSession = useUi((s) => s.renamingSessionId)
-  const setRenamingSession = useUi((s) => s.setRenamingSession)
+  const renamingTarget = useUi((s) => s.renamingTarget)
+  const setRenamingTarget = useUi((s) => s.setRenamingTarget)
   /** 只取动作本身 —— store 的 state 每次更新都是新对象，拿它当依赖会让监听反复重注册。 */
   const transferProgress = useTransfers((s) => s.progress)
 
@@ -226,7 +241,12 @@ export default function App() {
     // 「定位到那扇窗」—— 别的窗口里开着同一台机器时，它会叫我们切过去。
     reg(
       events.onFocusSession((e) => {
-        setActive(e.sessionId)
+        // 后端给的是 session id，界面用的是 uid —— 先反查。
+        const uid = uidOfSessionId(e.sessionId)
+        if (!uid) return
+        const tabId = useSessions.getState().tabOf(uid)
+        if (tabId) activateTab(tabId)
+        focusPane(uid)
       }),
     )
 
@@ -234,7 +254,7 @@ export default function App() {
       disposed = true
       for (const c of cleanups) c()
     }
-  }, [patchSession, reportError, transferProgress, setActive])
+  }, [patchSession, reportError, transferProgress, activateTab, focusPane])
 
   /* ── 会话被移除时真正断开连接 ───────────────────
      缺陷 #2 / #9：旧版关闭标签只是把 UI 移除，SSH 连接一直挂着。
@@ -293,8 +313,9 @@ export default function App() {
       // 从主机列表点进来时，先把「正在连接」摆出来：完整走一遍 SSH 握手
       // 要小半秒，没有占位会话的话界面看起来就是没反应（缺陷 #22）。
       const pendingId = opts?.pending ? `pending-${++pendingSeq}` : null
+      let pendingUid: string | undefined
       if (pendingId) {
-        beginSession({
+        pendingUid = beginSession({
           id: pendingId,
           label: req.label || `${req.username}@${req.host}`,
           host: req.host,
@@ -302,14 +323,17 @@ export default function App() {
           username: req.username,
           authType: req.authType,
         })
+        // 标签要跟着占位会话一起出现 —— 不然焦点无处安放。
+        openTab(pendingUid, req.label || `${req.username}@${req.host}`)
       }
       try {
         const next = await doConnect(req)
-        if (pendingId) {
+        if (pendingId && pendingUid) {
           // 换成后端的真实会话：标签页原地替换，不闪。
           replaceSession(pendingId, { ...next, status: 'connected' })
         } else {
-          beginSession(next)
+          const uid = beginSession(next)
+          openTab(uid, next.label)
           patchSession(next.id, { status: 'connected' })
         }
         setDialogOpen(false)
@@ -321,7 +345,7 @@ export default function App() {
         }
       } catch (e) {
         // 连不上就把占位会话收掉，错误照旧用提示条报给用户。
-        if (pendingId) removeSession(pendingId)
+        if (pendingUid) closePane(pendingUid)
         reportError('连接失败', e as never)
         throw e
       }
@@ -330,7 +354,8 @@ export default function App() {
       beginSession,
       patchSession,
       replaceSession,
-      removeSession,
+      openTab,
+      closePane,
       push,
       reportError,
       loadHosts,
@@ -465,9 +490,9 @@ export default function App() {
       const existing = useSessions
         .getState()
         .findByTarget(host.host, host.port, host.username)
-      if (existing) setActive(existing.id)
+      if (existing) focusPane(existing.uid)
     },
-    [setActive],
+    [focusPane],
   )
 
   /**
@@ -482,12 +507,12 @@ export default function App() {
         .getState()
         .findByTarget(host.host, host.port, host.username)
       if (existing) {
-        setActive(existing.id)
+        focusPane(existing.uid)
         return
       }
       await openHostSession(host)
     },
-    [openHostSession, setActive],
+    [openHostSession, focusPane],
   )
 
   /**
@@ -507,8 +532,13 @@ export default function App() {
           label: host.label,
         })
         if (result.action === 'switch' && result.sessionId) {
-          // 就在当前窗口里 —— 切标签就行。
-          setActive(result.sessionId)
+          // 就在当前窗口里 —— 切到那块面板就行。
+          const uid = uidOfSessionId(result.sessionId)
+          if (uid) {
+            const tabId = useSessions.getState().tabOf(uid)
+            if (tabId) activateTab(tabId)
+            focusPane(uid)
+          }
         } else if (result.action === 'focused') {
           push({
             kind: 'info',
@@ -522,7 +552,7 @@ export default function App() {
         reportError('打开新窗口失败', e as never)
       }
     },
-    [setActive, push, reportError],
+    [activateTab, focusPane, push, reportError],
   )
 
   /* ── 本机终端 ───────────────────────────────── */
@@ -577,28 +607,92 @@ export default function App() {
   const handleCloneSession = useCallback(
     async (sessionId: string) => {
       try {
+        const src = useSessions.getState().sessions.find((s) => s.id === sessionId)
         // 沿用用户在标签栏里改过的名字
-        const label = useSessions.getState().sessions.find((s) => s.id === sessionId)?.label
+        const label = src?.label
         const info = await sessionApi.clone(sessionId, label)
-        beginSession({
+        const uid = beginSession({
           id: info.sessionId,
           label: info.label,
           host: info.host,
           port: info.port,
           username: info.username,
           authType: info.authType,
+          // 凭据字段要跟着走 —— `SessionInfo` 里没有它们，
+          // 少了 `hostId` / `privateKeyPath`，克隆出来的会话断线后就再也重连不了。
+          hostId: src?.hostId,
+          privateKeyPath: src?.privateKeyPath,
         })
         patchSession(info.sessionId, { status: 'connected' })
-        setActive(info.sessionId)
+        openTab(uid, info.label)
         push({ kind: 'success', title: '已克隆会话', message: info.label })
       } catch (e) {
         reportError('克隆会话失败', e as never)
       }
     },
-    [beginSession, patchSession, setActive, push, reportError],
+    [beginSession, patchSession, openTab, push, reportError],
   )
 
-  /* ── 会话右键菜单 ─────────────────────────────── */
+  /* ── 切分：克隆当前会话，在它旁边切出一块新面板 ──── */
+  /**
+   * 以某块面板为基准切分。
+   *
+   * 新面板跑的是**一条新的 SSH 连接**（凭据在 Rust 侧复用，前端不碰明文）。
+   * 先摆出占位面板（用户马上看到东西），再异步去连。
+   */
+  const handleSplit = useCallback(
+    async (uid: string, axis: 'horizontal' | 'vertical') => {
+      const store = useSessions.getState()
+      const src = store.sessionOf(uid)
+      if (!src) return
+
+      const newUid = `split-${crypto.randomUUID()}`
+      const pendingId = `pending-${++pendingSeq}`
+
+      // 先摆出面板 —— 克隆要小半秒，用户不能看着界面没反应。
+      store.begin(
+        {
+          id: pendingId,
+          label: `${src.label} · 副本`,
+          host: src.host,
+          port: src.port,
+          username: src.username,
+          authType: src.authType,
+          // 凭据字段必须带上 —— `SessionInfo` 里没有它们，
+          // 少了 `hostId` / `privateKeyPath`，克隆出来的面板断线后就再也重连不了。
+          hostId: src.hostId,
+          privateKeyPath: src.privateKeyPath,
+        },
+        { uid: newUid },
+      )
+      store.splitPane(uid, axis, newUid)
+      store.focusPane(newUid)
+
+      try {
+        const info = await sessionApi.clone(src.id, src.label)
+        // `replace` 是整体替换 —— 逐字段搬，别展开 info
+        useSessions.getState().replace(pendingId, {
+          id: info.sessionId,
+          label: info.label,
+          host: info.host,
+          port: info.port,
+          username: info.username,
+          authType: info.authType,
+          status: 'connected',
+          handshakeMs: info.handshakeMs,
+          hostId: src.hostId,
+          privateKeyPath: src.privateKeyPath,
+        })
+      } catch (e) {
+        // 失败也要走 closePane —— 直接删会话会在树上留一个死叶子
+        useSessions.getState().closePane(newUid)
+        reportError('切分失败', e as never)
+      }
+    },
+    [reportError],
+  )
+
+  /* ── 面板右键菜单 ─────────────────────────────── */
   const [menu, setMenu] = useState<{
     x: number
     y: number
@@ -614,13 +708,13 @@ export default function App() {
         id: 'rename',
         label: '重命名',
         icon: 'edit',
-        onSelect: () => setRenamingSession(s.id),
+        onSelect: () => setRenamingTarget({ kind: 'pane', id: s.uid }),
       },
       {
         id: 'clone',
-        label: '克隆为新会话',
+        label: '克隆为新面板',
         icon: 'plus',
-        onSelect: () => void handleCloneSession(s.id),
+        onSelect: () => void handleSplit(s.uid, 'horizontal'),
       },
       {
         id: 'disconnect',
@@ -635,7 +729,7 @@ export default function App() {
       },
       {
         id: 'close',
-        label: '关闭会话',
+        label: '关闭面板',
         icon: 'x',
         danger: true,
         onSelect: () =>
@@ -651,11 +745,101 @@ export default function App() {
             ),
             confirmLabel: '关闭会话',
             danger: true,
-            onConfirm: () => removeSession(s.id),
+            onConfirm: () => closePane(s.uid),
           }),
       },
     ]
-  }, [menu, sessions, handleCloneSession, patchSession, removeSession, askConfirm])
+  }, [menu, sessions, handleSplit, patchSession, closePane, askConfirm])
+
+  /* ── 关闭标签（一次确认，断掉整组）──────────────── */
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      const store = useSessions.getState()
+      const tab = store.tabs.find((t) => t.id === tabId)
+      if (!tab) return
+      const uids = leaves(tab.root)
+      if (uids.length === 0) return
+      askConfirm({
+        title: 'CLOSE TAB',
+        message: (
+          <>
+            关闭标签「<span className="confirm-target">{tab.title}</span>」？
+            <span className="confirm-hint">
+              {uids.length === 1
+                ? '里面的 1 条连接会断开，远端正在运行的进程可能受影响。'
+                : `里面的 ${uids.length} 条连接会一并断开，远端正在运行的进程可能受影响。`}
+            </span>
+          </>
+        ),
+        confirmLabel: '关闭标签',
+        danger: true,
+        onConfirm: () => {
+          // 一次确认，逐个关 —— `closePane` 自己不再弹框。
+          for (const uid of uids) store.closePane(uid)
+        },
+      })
+    },
+    [askConfirm],
+  )
+
+  /* ── 标签右键菜单 ─────────────────────────────── */
+  const [tabMenu, setTabMenu] = useState<{
+    x: number
+    y: number
+    tabId: string
+  } | null>(null)
+
+  const tabMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!tabMenu) return []
+    const tab = tabs.find((t) => t.id === tabMenu.tabId)
+    if (!tab) return []
+    // 标签级操作都落在「这个标签当前聚焦的那块面板」上。
+    const focusUid = tab.focusUid ?? leaves(tab.root)[0] ?? null
+    return [
+      {
+        id: 'rename-tab',
+        label: '重命名标签',
+        icon: 'edit',
+        onSelect: () => setRenamingTarget({ kind: 'tab', id: tab.id }),
+      },
+      {
+        id: 'clone-tab',
+        label: '克隆为新标签',
+        icon: 'plus',
+        onSelect: () => {
+          const uid = focusUid
+          if (!uid) return
+          const src = useSessions.getState().sessionOf(uid)
+          if (!src) return
+          void handleCloneSession(src.id)
+        },
+      },
+      {
+        id: 'split-h',
+        label: '水平切分（左右）',
+        icon: 'split-h',
+        onSelect: () => {
+          if (focusUid) void handleSplit(focusUid, 'horizontal')
+        },
+      },
+      {
+        id: 'split-v',
+        label: '垂直切分（上下）',
+        icon: 'split-v',
+        onSelect: () => {
+          if (focusUid) void handleSplit(focusUid, 'vertical')
+        },
+      },
+      {
+        id: 'close-tab',
+        label: '关闭标签',
+        icon: 'x',
+        danger: true,
+        onSelect: () => handleCloseTab(tab.id),
+      },
+    ]
+  }, [tabMenu, tabs, handleCloneSession, handleSplit])
+
 
   /* ── 主机右键菜单 ───────────────────────────────── */
   const [hostMenu, setHostMenu] = useState<{
@@ -752,7 +936,7 @@ export default function App() {
     return items
   }, [hostMenu, hosts, openHostSession, handleOpenInWindow, switchToHostSession, removeHost, askConfirm])
 
-  const activeSession = sessions.find((s) => s.id === activeId)
+  const activeSession = sessions.find((s) => s.uid === activeUid)
 
   return (
     <div className="app">
@@ -801,15 +985,15 @@ export default function App() {
 
         <main className="workspace">
           <SessionTabs
-            onSessionMenu={(sessionId, x, y) => setMenu({ sessionId, x, y })}
-            onRenameStart={(sessionId) => setRenamingSession(sessionId)}
-            renamingId={renamingSession}
-            askConfirm={askConfirm}
-            onRenameEnd={(sessionId, label) => {
-              setRenamingSession(null)
+            onTabMenu={(tabId, x, y) => setTabMenu({ tabId, x, y })}
+            onRenameStart={(tabId) => setRenamingTarget({ kind: 'tab', id: tabId })}
+            renamingId={renamingTarget?.kind === 'tab' ? renamingTarget.id : null}
+            onRenameEnd={(tabId, label) => {
+              setRenamingTarget(null)
               if (!label) return
-              patchSession(sessionId, { label })
+              renameTab(tabId, label)
             }}
+            onCloseTab={(tabId) => handleCloseTab(tabId)}
           />
 
           <div className="stage">
@@ -827,16 +1011,20 @@ export default function App() {
                   // key 用**稳定**的 uid —— 重连会换 session id，
                   // 用 id 的话终端组件会被重建，断线前的屏幕内容全丢。
                   key={s.uid}
-                  className={`stage-pane${s.id === activeId ? ' is-active' : ''}`}
-                  style={{ visibility: s.id === activeId ? 'visible' : 'hidden' }}
+                  className={`stage-pane${s.uid === activeUid ? ' is-active' : ''}`}
+                  style={{ visibility: s.uid === activeUid ? 'visible' : 'hidden' }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                  }}
                 >
                   {/* 终端一直留在下面 —— 断了也不抹掉屏幕上的内容。 */}
-                  <TerminalView sessionId={s.id} active={s.id === activeId} cwd={s.cwd} />
+                  <TerminalView sessionId={s.id} active={s.uid === activeUid} cwd={s.cwd} />
                   {s.status !== 'connected' && (
                     <SessionOverlay
                       session={s}
                       onReconnect={() => void handleReconnect(s.id)}
-                      onClose={() => removeSession(s.id)}
+                      onClose={() => closePane(s.uid)}
                     />
                   )}
                 </div>
@@ -872,6 +1060,15 @@ export default function App() {
             setEditingHost(null)
             setNewConnGroup(null)
           }}
+        />
+      )}
+
+      {tabMenu && tabMenuItems.length > 0 && (
+        <ContextMenu
+          x={tabMenu.x}
+          y={tabMenu.y}
+          items={tabMenuItems}
+          onClose={() => setTabMenu(null)}
         />
       )}
 

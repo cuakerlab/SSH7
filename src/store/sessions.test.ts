@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { leaves, paneCount } from '../lib/splitTree'
+
 import { buildReconnectRequest, RECONNECT_DELAYS, useSessions } from './sessions'
 
 const base = {
@@ -12,16 +14,55 @@ const base = {
 }
 
 beforeEach(() => {
-  useSessions.setState({ sessions: [], activeId: null })
+  useSessions.setState({
+    sessions: [],
+    tabs: [],
+    activeTabId: null,
+    activeUid: null,
+  })
 })
 
 describe('useSessions.begin', () => {
-  it('以 connecting 状态加入会话并自动激活', () => {
-    useSessions.getState().begin(base)
-    const { sessions, activeId } = useSessions.getState()
+  it('以 connecting 状态加入会话，并返回它的 uid', () => {
+    const uid = useSessions.getState().begin(base)
+    const { sessions } = useSessions.getState()
     expect(sessions).toHaveLength(1)
     expect(sessions[0].status).toBe('connecting')
-    expect(activeId).toBe('s1')
+    expect(sessions[0].uid).toBe(uid)
+  })
+
+  it('只建连接 —— 不建标签、不碰焦点', () => {
+    useSessions.getState().begin(base)
+    const { tabs, activeTabId, activeUid } = useSessions.getState()
+    expect(tabs).toHaveLength(0)
+    expect(activeTabId).toBeNull()
+    expect(activeUid).toBeNull()
+  })
+
+  it('可以指定 uid（切分时要先把面板摆出来）', () => {
+    const uid = useSessions.getState().begin(base, { uid: 'split-1' })
+    expect(uid).toBe('split-1')
+    expect(useSessions.getState().sessions[0].uid).toBe('split-1')
+  })
+})
+
+describe('useSessions.openTab', () => {
+  it('建一个只有单叶子的标签，并激活它', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+
+    const { tabs, activeTabId, activeUid } = useSessions.getState()
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0].title).toBe('生产')
+    expect(leaves(tabs[0].root)).toEqual([uid])
+    expect(activeTabId).toBe(tabs[0].id)
+    expect(activeUid).toBe(uid)
+  })
+
+  it('标签记住组内聚焦的面板', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    expect(useSessions.getState().tabs[0].focusUid).toBe(uid)
   })
 })
 
@@ -68,71 +109,157 @@ describe('useSessions.patch', () => {
   })
 })
 
-describe('useSessions.remove', () => {
-  it('移除会话并把焦点落到剩余的最后一个会话', () => {
-    useSessions.getState().begin(base)
-    useSessions.getState().begin({ ...base, id: 's2' })
-    useSessions.getState().remove('s2')
+describe('useSessions.splitPane', () => {
+  it('切分不新建标签，面板数 +1', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
 
-    const { sessions, activeId } = useSessions.getState()
-    expect(sessions.map((s) => s.id)).toEqual(['s1'])
-    expect(activeId).toBe('s1')
+    const { tabs } = useSessions.getState()
+    expect(tabs).toHaveLength(1)
+    expect(paneCount(tabs[0].root)).toBe(2)
+    expect(leaves(tabs[0].root)).toEqual([uid, 'u2'])
   })
 
-  it('移除最后一个会话后没有焦点', () => {
-    useSessions.getState().begin(base)
-    useSessions.getState().remove('s1')
-    expect(useSessions.getState().sessions).toHaveLength(0)
-    expect(useSessions.getState().activeId).toBeNull()
+  it('新面板在原面板的右边（水平）/下边（垂直）', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
+    expect(leaves(useSessions.getState().tabs[0].root)).toEqual([uid, 'u2'])
+
+    const uid2 = useSessions.getState().begin({ ...base, id: 's9' })
+    useSessions.getState().openTab(uid2, '测试')
+    useSessions.getState().splitPane(uid2, 'vertical', 'u3')
+    expect(leaves(useSessions.getState().tabs[1].root)).toEqual([uid2, 'u3'])
   })
 })
 
-describe('useSessions.move', () => {
-  beforeEach(() => {
-    useSessions.getState().begin(base)
-    useSessions.getState().begin({ ...base, id: 's2' })
-    useSessions.getState().begin({ ...base, id: 's3' })
+describe('useSessions.closePane', () => {
+  it('摘掉叶子，父节点折叠，幸存者占满', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
+    useSessions.getState().closePane('u2')
+
+    const { tabs, sessions } = useSessions.getState()
+    expect(leaves(tabs[0].root)).toEqual([uid])
+    expect(paneCount(tabs[0].root)).toBe(1)
+    expect(sessions).toHaveLength(1)
   })
 
+  it('关掉组里最后一块 → 标签被删', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().closePane(uid)
+
+    const { tabs, sessions, activeTabId, activeUid } = useSessions.getState()
+    expect(tabs).toHaveLength(0)
+    expect(sessions).toHaveLength(0)
+    expect(activeTabId).toBeNull()
+    expect(activeUid).toBeNull()
+  })
+
+  it('焦点转移到相邻面板', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
+    useSessions.getState().focusPane(uid)
+    useSessions.getState().closePane(uid)
+    expect(useSessions.getState().activeUid).toBe('u2')
+  })
+
+  it('树上不留死会话 —— 移除会话只有这一条路', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
+    useSessions.getState().closePane('u2')
+
+    // 树里剩下的每个叶子都必须对应一个真实存在的会话
+    for (const leafUid of leaves(useSessions.getState().tabs[0].root)) {
+      expect(useSessions.getState().sessionOf(leafUid)).toBeDefined()
+    }
+  })
+})
+
+describe('useSessions.closeTab', () => {
+  it('报出整组的会话 uid，由上层逐个 closePane', () => {
+    const uid = useSessions.getState().begin(base)
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', 'u2')
+
+    const tabId = useSessions.getState().tabs[0].id
+    expect(useSessions.getState().closeTab(tabId).sort()).toEqual([uid, 'u2'].sort())
+  })
+
+  it('不存在的标签返回空数组', () => {
+    expect(useSessions.getState().closeTab('nope')).toEqual([])
+  })
+})
+
+describe('useSessions.moveTab', () => {
+  beforeEach(() => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    const u3 = useSessions.getState().begin({ ...base, id: 's3' })
+    useSessions.getState().openTab(u1, '一')
+    useSessions.getState().openTab(u2, '二')
+    useSessions.getState().openTab(u3, '三')
+  })
+
+  const titles = () => useSessions.getState().tabs.map((t) => t.title)
+
   it('往后拖：拖到最后', () => {
-    useSessions.getState().move('s1', 2)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s2', 's3', 's1'])
+    useSessions.getState().moveTab(useSessions.getState().tabs[0].id, 2)
+    expect(titles()).toEqual(['二', '三', '一'])
   })
 
   it('往前拖：插到最前面', () => {
-    useSessions.getState().move('s3', 0)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s3', 's1', 's2'])
+    useSessions.getState().moveTab(useSessions.getState().tabs[2].id, 0)
+    expect(titles()).toEqual(['三', '一', '二'])
   })
 
   it('拖到中间', () => {
-    useSessions.getState().move('s1', 1)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s2', 's1', 's3'])
+    useSessions.getState().moveTab(useSessions.getState().tabs[0].id, 1)
+    expect(titles()).toEqual(['二', '一', '三'])
   })
 
   it('下标超出范围时夹到末尾', () => {
-    useSessions.getState().move('s1', 99)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s2', 's3', 's1'])
+    useSessions.getState().moveTab(useSessions.getState().tabs[0].id, 99)
+    expect(titles()).toEqual(['二', '三', '一'])
   })
 
   it('拖到自己原来的位置不动', () => {
-    useSessions.getState().move('s2', 1)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s1', 's2', 's3'])
+    useSessions.getState().moveTab(useSessions.getState().tabs[1].id, 1)
+    expect(titles()).toEqual(['一', '二', '三'])
   })
 
-  it('不存在的会话不报错', () => {
-    useSessions.getState().move('nope', 0)
-    expect(useSessions.getState().sessions.map((s) => s.id)).toEqual(['s1', 's2', 's3'])
+  it('不存在的标签不报错', () => {
+    useSessions.getState().moveTab('nope', 0)
+    expect(titles()).toEqual(['一', '二', '三'])
   })
 })
 
-describe('useSessions.setActive / active', () => {
-  it('切换焦点会话', () => {
-    useSessions.getState().begin(base)
-    useSessions.getState().begin({ ...base, id: 's2' })
-    useSessions.getState().setActive('s1')
+describe('useSessions.focusPane / active', () => {
+  it('聚焦面板：置全局焦点与标签记住的焦点', () => {
+    const uid = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    useSessions.getState().openTab(uid, '生产')
+    useSessions.getState().splitPane(uid, 'horizontal', u2)
+    useSessions.getState().focusPane(u2)
 
-    expect(useSessions.getState().active()?.id).toBe('s1')
-    expect(useSessions.getState().activeId).toBe('s1')
+    const { activeUid, active, tabs } = useSessions.getState()
+    expect(activeUid).toBe(u2)
+    expect(active()?.uid).toBe(u2)
+    expect(tabs[0].focusUid).toBe(u2)
+  })
+
+  it('切标签时恢复到该标签上次聚焦的面板', () => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    const t1 = useSessions.getState().openTab(u1, '一')
+    useSessions.getState().openTab(u2, '二')
+    useSessions.getState().activateTab(t1)
+    expect(useSessions.getState().activeUid).toBe(u1)
   })
 })
 
@@ -141,19 +268,15 @@ describe('useSessions.replace', () => {
     useSessions.getState().begin({ ...base, id: 'pending-1' })
     useSessions.getState().replace('pending-1', { ...base, id: 'real-1', status: 'connected' })
 
-    const { sessions, activeId } = useSessions.getState()
+    const { sessions } = useSessions.getState()
     expect(sessions).toHaveLength(1)
     expect(sessions[0]).toMatchObject({ id: 'real-1', status: 'connected' })
-    expect(activeId).toBe('real-1')
   })
 
-  it('用户已经切走焦点时不抢焦点', () => {
-    useSessions.getState().begin({ ...base, id: 'pending-1' })
-    useSessions.getState().begin({ ...base, id: 's2' })
-    useSessions.getState().setActive('s2')
+  it('uid 不变 —— 重连时终端实例与分屏树都靠它', () => {
+    const uid = useSessions.getState().begin({ ...base, id: 'pending-1' })
     useSessions.getState().replace('pending-1', { ...base, id: 'real-1', status: 'connected' })
-
-    expect(useSessions.getState().activeId).toBe('s2')
+    expect(useSessions.getState().sessions[0].uid).toBe(uid)
   })
 
   it('占位会话不在了就不动', () => {
@@ -163,6 +286,56 @@ describe('useSessions.replace', () => {
     const { sessions } = useSessions.getState()
     expect(sessions).toHaveLength(1)
     expect(sessions[0].id).toBe('s1')
+  })
+})
+
+/**
+ * 克隆出来的会话必须能重连。
+ *
+ * `SessionInfo`（后端返回）里只有 `host_id`，**没有 `private_key_path`**，
+ * 而 `replace` 又是整体替换 —— 不显式补回去，字段就没了，
+ * 克隆出来的会话连上能、一断就再也重连不了。
+ */
+describe('克隆的凭据字段', () => {
+  it('replace 之后 hostId 与 privateKeyPath 仍在', () => {
+    useSessions.getState().begin({
+      ...base,
+      id: 'pending-1',
+      hostId: 'h-123',
+      privateKeyPath: '/Users/me/.ssh/id_ed25519',
+    })
+    useSessions.getState().replace('pending-1', {
+      id: 'real-1',
+      label: '生产服务器 · 副本',
+      host: '10.0.0.1',
+      port: 22,
+      username: 'root',
+      authType: 'password',
+      status: 'connected',
+      hostId: 'h-123',
+      privateKeyPath: '/Users/me/.ssh/id_ed25519',
+    })
+
+    const s = useSessions.getState().sessions[0]
+    expect(s.hostId).toBe('h-123')
+    expect(s.privateKeyPath).toBe('/Users/me/.ssh/id_ed25519')
+  })
+
+  it('id 与 status 都不会是 undefined（SessionInfo 直接展开的坑）', () => {
+    useSessions.getState().begin({ ...base, id: 'pending-1' })
+    useSessions.getState().replace('pending-1', {
+      id: 'real-1',
+      label: 'x',
+      host: '10.0.0.1',
+      port: 22,
+      username: 'root',
+      authType: 'password',
+      status: 'connected',
+    })
+
+    const s = useSessions.getState().sessions[0]
+    expect(s.id).toBeTruthy()
+    expect(s.status).toBe('connected')
   })
 })
 

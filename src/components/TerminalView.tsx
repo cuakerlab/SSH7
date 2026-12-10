@@ -235,10 +235,10 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
   /* ── 标签激活时重新 fit + 聚焦 ─────────────── */
   /* 改标签名的时候不能抢焦点：xterm 一聚焦，改名输入框就失焦，
      用户打的字全跑到终端里去了。改名结束后再把焦点还回终端。 */
-  const renamingSessionId = useUi((s) => s.renamingSessionId)
+  const renamingTarget = useUi((s) => s.renamingTarget)
   useEffect(() => {
     if (!active) return
-    if (renamingSessionId) return
+    if (renamingTarget) return
     const t = window.setTimeout(() => {
       try {
         fitRef.current?.fit()
@@ -252,7 +252,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       }
     }, 50)
     return () => window.clearTimeout(t)
-  }, [active, sessionId, renamingSessionId, reportSize])
+  }, [active, sessionId, renamingTarget, reportSize])
 
   /* ── 拖拽上传 ─────────────────────────────────
      只在「松手」时触发：拖动过程中只是显示提示层。 */

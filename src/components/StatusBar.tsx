@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { statusDotClass } from '../lib/sessionStatus'
 import { formatCwd, formatElapsed, formatHandshake, formatTermSize } from '../lib/statusBar'
 import { useSessions, type SessionState } from '../store/sessions'
 import { formatSpeed, useTransfers } from '../store/transfers'
@@ -17,21 +18,6 @@ function statusText(session: SessionState): string {
       return '已断开'
     case 'failed':
       return '连接失败'
-  }
-}
-
-/** 状态点的颜色。 */
-function statusDotClass(session: SessionState): string {
-  switch (session.status) {
-    case 'connected':
-      return 'status-connected'
-    case 'connecting':
-    case 'reconnecting':
-      return 'status-connecting'
-    case 'failed':
-      return 'status-failed'
-    default:
-      return 'status-disconnected'
   }
 }
 
@@ -72,7 +58,7 @@ function StatusBarBody({ session }: { session: SessionState }) {
   return (
     <div className="status-bar">
       <div className="status-bar-seg">
-        <span className={`status-dot ${statusDotClass(session)}`} />
+        <span className={`status-dot ${statusDotClass(session.status)}`} />
         <span className="status-bar-state">{statusText(session)}</span>
         {session.status === 'connected' && (
           <>

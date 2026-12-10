@@ -32,6 +32,8 @@ export type IconName =
   | 'menu'
   | 'panel'
   | 'window'
+  | 'split-h'
+  | 'split-v'
   | 'arrow-up'
   | 'dots'
   | 'settings'
@@ -130,6 +132,20 @@ const PATHS: Record<IconName, JSX.Element> = {
     <>
       <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
       <path d="M10 2.5v11" />
+    </>
+  ),
+  // 水平切分：左右并排（中间一条竖线）。
+  'split-h': (
+    <>
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+      <path d="M8 2.5v11" />
+    </>
+  ),
+  // 垂直切分：上下叠放（中间一条横线）。
+  'split-v': (
+    <>
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+      <path d="M1.5 8h13" />
     </>
   ),
   // 独立窗口：带标题栏的小窗，跟「终端」区分开。

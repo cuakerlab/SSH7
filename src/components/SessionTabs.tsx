@@ -1,38 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { lockDragCursor } from '../lib/drag'
+import { leaves } from '../lib/splitTree'
+import { statusDotClass, worstStatus } from '../lib/sessionStatus'
 import { useSessions } from '../store/sessions'
 import { Icon } from './Icons'
-import type { ConfirmSpec } from './ConfirmDialog'
 
 interface Props {
-  /** 会话右键菜单。 */
-  onSessionMenu: (sessionId: string, x: number, y: number) => void
+  /** 标签右键菜单。 */
+  onTabMenu: (tabId: string, x: number, y: number) => void
   /** 开始改名（双击标签或右键菜单）。 */
-  onRenameStart: (sessionId: string) => void
-  /** 正在改名的会话 id（null 表示没有）。 */
+  onRenameStart: (tabId: string) => void
+  /** 正在改名的标签 id（null 表示没有）。 */
   renamingId: string | null
   /** 改名结束：`label` 为 null 表示取消。 */
-  onRenameEnd: (sessionId: string, label: string | null) => void
-  /** 关闭前的二次确认。 */
-  askConfirm: (spec: ConfirmSpec) => void
+  onRenameEnd: (tabId: string, label: string | null) => void
+  /** 关闭标签（确认框由上层弹 —— 一次确认，断掉整组）。 */
+  onCloseTab: (tabId: string) => void
 }
 
 /** 拖动超过这个距离（px）才算拖动，否则当成普通点击。 */
 const DRAG_THRESHOLD = 6
 
 export default function SessionTabs({
-  onSessionMenu,
+  onTabMenu,
   onRenameStart,
   renamingId,
   onRenameEnd,
-  askConfirm,
+  onCloseTab,
 }: Props) {
+  const tabs = useSessions((s) => s.tabs)
   const sessions = useSessions((s) => s.sessions)
-  const activeId = useSessions((s) => s.activeId)
-  const setActive = useSessions((s) => s.setActive)
-  const removeSession = useSessions((s) => s.remove)
-  const moveSession = useSessions((s) => s.move)
+  const activeTabId = useSessions((s) => s.activeTabId)
+  const activateTab = useSessions((s) => s.activateTab)
+  const moveTab = useSessions((s) => s.moveTab)
 
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -50,14 +51,14 @@ export default function SessionTabs({
    * 指针落在哪儿 —— 返回**去掉被拖标签之后**的插入序号。
    *
    * 这个序号直接就是被拖标签挪动之后的最终下标，
-   * 和 store 里 `move(id, toIndex)` 的语义一致，不用再换算。
+   * 和 store 里 `moveTab(id, toIndex)` 的语义一致，不用再换算。
    */
   const dropIndexAt = (clientX: number, draggingId: string): number => {
     const bar = barRef.current
     if (!bar) return 0
-    const tabs = Array.from(bar.querySelectorAll<HTMLElement>('.tab'))
+    const tabEls = Array.from(bar.querySelectorAll<HTMLElement>('.tab'))
     let idx = 0
-    for (const tab of tabs) {
+    for (const tab of tabEls) {
       if (tab.dataset.id === draggingId) continue
       const r = tab.getBoundingClientRect()
       if (clientX < r.left + r.width / 2) break
@@ -101,7 +102,7 @@ export default function SessionTabs({
       window.setTimeout(() => {
         skipClickRef.current = false
       }, 0)
-      if (idx != null) moveSession(d.id, idx)
+      if (idx != null) moveTab(d.id, idx)
     }
 
     window.addEventListener('pointermove', onMove)
@@ -111,40 +112,46 @@ export default function SessionTabs({
   /* ── 改名 ─────────────────────────────────────── */
   useEffect(() => {
     if (!renamingId) return
-    // 从 store 里直接读，别把 sessions 放进依赖 —— 否则 cwd 一变就把正在打的字冲掉。
-    const s = useSessions.getState().sessions.find((x) => x.id === renamingId)
-    setDraft(s?.label ?? '')
+    // 从 store 里直接读，别把 tabs 放进依赖 —— 否则 cwd 一变就把正在打的字冲掉。
+    const t = useSessions.getState().tabs.find((x) => x.id === renamingId)
+    setDraft(t?.title ?? '')
     // 输入框这一轮渲染完才会挂上，聚焦要等 DOM 更新完
-    const t = window.setTimeout(() => {
+    const t2 = window.setTimeout(() => {
       inputRef.current?.focus()
       inputRef.current?.select()
     }, 0)
-    return () => window.clearTimeout(t)
+    return () => window.clearTimeout(t2)
   }, [renamingId])
 
-  if (sessions.length === 0) return null
+  if (tabs.length === 0) return null
 
   /* 落点红线：插进去之后，前面是谁、后面是谁。 */
-  const others = dragId ? sessions.filter((s) => s.id !== dragId) : []
+  const others = dragId ? tabs.filter((s) => s.id !== dragId) : []
   const afterId = dropIndex != null ? others[dropIndex]?.id : undefined
   const beforeId = dropIndex != null && dropIndex > 0 ? others[dropIndex - 1]?.id : undefined
 
   return (
     <div className="tabs" role="tablist" ref={barRef}>
-      {sessions.map((s) => {
-        const isRenaming = renamingId === s.id
-        const dropBefore = s.id === afterId
-        const dropAfter = s.id === beforeId
+      {tabs.map((t) => {
+        const isRenaming = renamingId === t.id
+        const dropBefore = t.id === afterId
+        const dropAfter = t.id === beforeId
+        // 这一组里的会话 —— 状态点取「最差」的，徽标数面板块数。
+        const uids = leaves(t.root)
+        const groupSessions = uids
+          .map((uid) => sessions.find((s) => s.uid === uid))
+          .filter((s): s is NonNullable<typeof s> => Boolean(s))
+        const dot = worstStatus(groupSessions.map((s) => s.status))
         return (
           <div
-            key={s.id}
-            data-id={s.id}
+            key={t.id}
+            data-id={t.id}
             role="tab"
-            aria-selected={activeId === s.id}
+            aria-selected={activeTabId === t.id}
             className={[
               'tab',
-              activeId === s.id ? 'is-active' : '',
-              dragId === s.id ? 'is-dragging' : '',
+              activeTabId === t.id ? 'is-active' : '',
+              dragId === t.id ? 'is-dragging' : '',
               dropBefore ? 'is-drop-before' : '',
               dropAfter ? 'is-drop-after' : '',
             ]
@@ -152,17 +159,17 @@ export default function SessionTabs({
               .join(' ')}
             onClick={() => {
               if (skipClickRef.current) return
-              setActive(s.id)
+              activateTab(t.id)
             }}
-            onDoubleClick={() => onRenameStart(s.id)}
-            onPointerDown={(e) => startDrag(e, s.id)}
+            onDoubleClick={() => onRenameStart(t.id)}
+            onPointerDown={(e) => startDrag(e, t.id)}
             onContextMenu={(e) => {
               e.preventDefault()
-              onSessionMenu(s.id, e.clientX, e.clientY)
+              onTabMenu(t.id, e.clientX, e.clientY)
             }}
-            title={`${s.label} — 双击改名，拖动可调整顺序`}
+            title={`${t.title} — 双击改名，拖动可调整顺序`}
           >
-            <span className={`status-dot status-${s.status}`} />
+            <span className={`status-dot ${statusDotClass(dot)}`} />
             {isRenaming ? (
               <input
                 ref={inputRef}
@@ -171,45 +178,29 @@ export default function SessionTabs({
                 onChange={(e) => setDraft(e.target.value)}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
-                onBlur={() => onRenameEnd(s.id, draft.trim())}
+                onBlur={() => onRenameEnd(t.id, draft.trim())}
                 onKeyDown={(e) => {
                   e.stopPropagation()
                   if (e.key === 'Enter') {
                     e.preventDefault()
-                    onRenameEnd(s.id, draft.trim())
+                    onRenameEnd(t.id, draft.trim())
                   } else if (e.key === 'Escape') {
                     e.preventDefault()
-                    onRenameEnd(s.id, null)
+                    onRenameEnd(t.id, null)
                   }
                 }}
               />
             ) : (
-              <span className="tab-label">{s.label}</span>
+              <span className="tab-label">{t.title}</span>
             )}
-            {s.cwd && <span className="tab-cwd">{s.cwd}</span>}
-            {s.status === 'failed' && (
-              <Icon name="alert" size={11} className="tab-warn" />
-            )}
+            {uids.length > 1 && <span className="tab-badge">▣{uids.length}</span>}
             <button
               className="tab-close"
-              title="关闭会话"
+              title="关闭标签"
               onClick={(e) => {
                 e.stopPropagation()
-                // 关闭会话 = 断连，先问一句 —— 远端正在跑的东西说没就没了。
-                askConfirm({
-                  title: 'CLOSE SESSION',
-                  message: (
-                    <>
-                      关闭会话「<span className="confirm-target">{s.label}</span>」？
-                      <span className="confirm-hint">
-                        连接会断开，远端正在运行的进程可能受影响。
-                      </span>
-                    </>
-                  ),
-                  confirmLabel: '关闭会话',
-                  danger: true,
-                  onConfirm: () => removeSession(s.id),
-                })
+                // 关闭标签 = 断掉整组，先问一句 —— 远端正在跑的东西说没就没了。
+                onCloseTab(t.id)
               }}
             >
               <Icon name="x" size={11} />
