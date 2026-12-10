@@ -119,6 +119,8 @@ function Divider({ axis, path, tabId, style, box }: DividerProps) {
   const rafRef = useRef<number | null>(null)
   /** 当前这次拖拽的收尾函数 —— 卸载时兜底调用。 */
   const cleanupRef = useRef<(() => void) | null>(null)
+  /** 拖拽过程中最后算出来的比例 —— 松手时补写用。 */
+  const lastRatioRef = useRef(0.5)
 
   const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -145,20 +147,22 @@ function Divider({ axis, path, tabId, style, box }: DividerProps) {
       document.body.style.cursor = horizontal ? 'col-resize' : 'row-resize'
 
       const onMove = (ev: PointerEvent) => {
+        // 先把位置算出来**存起来**，再排队写状态。
+        //
+        // 存一份是有原因的：松手时最后一帧可能还没来得及写，
+        // 直接取消掉的话，拖到哪儿就停在哪儿之前的旧比例上。
+        const pos = horizontal ? ev.clientX : ev.clientY
+        const origin = horizontal ? left : top
+        lastRatioRef.current = ratioFromPointer(pos, origin, usable)
         // 每帧最多写一次 —— 拖一次几十个事件，全写下去会拖垮渲染
         if (rafRef.current !== null) return
         rafRef.current = requestAnimationFrame(() => {
           rafRef.current = null
-          const pos = horizontal ? ev.clientX : ev.clientY
-          const origin = horizontal ? left : top
-          setRatio(tabId, path, ratioFromPointer(pos, origin, usable))
+          setRatio(tabId, path, lastRatioRef.current)
         })
       }
 
-      const onUp = () => {
-        cleanup()
-      }
-
+      /** 收尾：解绑监听器、放开光标。 */
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
@@ -168,6 +172,21 @@ function Divider({ axis, path, tabId, style, box }: DividerProps) {
         }
         setDragging(false)
         lockDragCursor(false)
+      }
+
+      /**
+       * 松手。
+       *
+       * **最后一帧还没写出去的话，在这里补上** ——
+       * 快快地甩一下再松手，指针走到的位置就是最后那帧。
+       */
+      const onUp = () => {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current)
+          rafRef.current = null
+          setRatio(tabId, path, lastRatioRef.current)
+        }
+        cleanup()
       }
 
       window.addEventListener('pointermove', onMove)
