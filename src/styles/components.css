@@ -716,16 +716,6 @@
 .tab-label {
   color: inherit;
 }
-.tab-cwd {
-  font-size: calc(9.5px * var(--ui-scale));
-  color: var(--cream-3);
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tab-warn {
-  color: var(--red);
-}
 .tab-close {
   display: inline-flex;
   align-items: center;
