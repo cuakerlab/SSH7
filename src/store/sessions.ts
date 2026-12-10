@@ -291,11 +291,25 @@ export const useSessions = create<SessionsStore>((set, get) => ({
       const tabs = [...prev.tabs]
 
       if (tab && nextRoot) {
-        // 焦点转移：原来排在被关掉那块后面的那块；没有就取前面那块
         const survivors = leaves(nextRoot)
+        /**
+         * 焦点该落到谁身上：
+         *
+         * - **关掉的不是焦点** → 焦点不动（原来在哪儿还在哪儿）；
+         * - **关掉的正是焦点** → 原来排在它后面那块；没有就取前面那块。
+         *
+         * 少了第一条就会出怪事：焦点在 A、关掉 C，标签却把焦点记成了 B ——
+         * 切走再切回来，落在的却是 B 而不是 A。
+         */
+        const remembered = tab.focusUid
         const candidate = order[idx + 1] ?? order[idx - 1]
         const focusUid =
-          candidate && survivors.includes(candidate) ? candidate : (survivors[0] ?? null)
+          remembered && remembered !== uid && survivors.includes(remembered)
+            ? remembered
+            : candidate && survivors.includes(candidate)
+              ? candidate
+              : (survivors[0] ?? null)
+
         tabs[tabIndex] = { ...tab, root: nextRoot, focusUid }
         return {
           tabs,

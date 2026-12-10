@@ -168,6 +168,52 @@ describe('useSessions.closePane', () => {
     expect(useSessions.getState().activeUid).toBe('u2')
   })
 
+  it('关掉组里非焦点的面板，焦点不动', () => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    const u3 = useSessions.getState().begin({ ...base, id: 's3' })
+    useSessions.getState().openTab(u1, '生产')
+    useSessions.getState().splitPane(u1, 'horizontal', u2)
+    useSessions.getState().splitPane(u2, 'horizontal', u3)
+    useSessions.getState().focusPane(u1)
+
+    useSessions.getState().closePane(u3)
+
+    const { tabs, activeUid } = useSessions.getState()
+    // 焦点一直在 u1 —— 关掉的是旁边那块，不该把焦点带走
+    expect(activeUid).toBe(u1)
+    expect(tabs[0].focusUid).toBe(u1)
+  })
+
+  it('关掉的正是焦点时，焦点落到相邻面板', () => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    const u3 = useSessions.getState().begin({ ...base, id: 's3' })
+    useSessions.getState().openTab(u1, '生产')
+    useSessions.getState().splitPane(u1, 'horizontal', u2)
+    useSessions.getState().splitPane(u2, 'horizontal', u3)
+    useSessions.getState().focusPane(u2)
+
+    useSessions.getState().closePane(u2)
+
+    const { tabs, activeUid } = useSessions.getState()
+    // 排在它后面的是 u3 —— 焦点跟过去
+    expect(activeUid).toBe(u3)
+    expect(tabs[0].focusUid).toBe(u3)
+  })
+
+  it('焦点在最后一块时，关掉它落到前一块', () => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    useSessions.getState().openTab(u1, '生产')
+    useSessions.getState().splitPane(u1, 'horizontal', u2)
+    useSessions.getState().focusPane(u2)
+
+    useSessions.getState().closePane(u2)
+
+    expect(useSessions.getState().activeUid).toBe(u1)
+  })
+
   it('树上不留死会话 —— 移除会话只有这一条路', () => {
     const uid = useSessions.getState().begin(base)
     useSessions.getState().openTab(uid, '生产')
