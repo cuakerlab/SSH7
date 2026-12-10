@@ -15,13 +15,13 @@ import ContextMenu, { type ContextMenuItem } from './components/ContextMenu'
 import EmptyState from './components/EmptyState'
 import FilePanel from './components/FilePanel'
 import { Icon } from './components/Icons'
-import SessionOverlay from './components/SessionOverlay'
 import SessionTabs from './components/SessionTabs'
+import SplitStage, { type PaneHandlers } from './components/SplitStage'
 import SettingsPanel from './components/SettingsPanel'
 import Sidebar from './components/Sidebar'
 import StatusBar from './components/StatusBar'
-import TerminalView from './components/TerminalView'
 import Toasts from './components/Toasts'
+import { useHotkeys } from './hooks/useHotkeys'
 import { leaves } from './lib/splitTree'
 import { useDrop } from './store/drop'
 import { useHosts } from './store/hosts'
@@ -76,11 +76,13 @@ export default function App() {
   const sessions = useSessions((s) => s.sessions)
   const tabs = useSessions((s) => s.tabs)
   const activeUid = useSessions((s) => s.activeUid)
+  const activeTabId = useSessions((s) => s.activeTabId)
   const beginSession = useSessions((s) => s.begin)
   const patchSession = useSessions((s) => s.patch)
   const replaceSession = useSessions((s) => s.replace)
   const openTab = useSessions((s) => s.openTab)
   const renameTab = useSessions((s) => s.renameTab)
+  const renamePane = useSessions((s) => s.renamePane)
   const closePane = useSessions((s) => s.closePane)
   const focusPane = useSessions((s) => s.focusPane)
   const activateTab = useSessions((s) => s.activateTab)
@@ -633,6 +635,29 @@ export default function App() {
     [beginSession, patchSession, openTab, push, reportError],
   )
 
+  /* ── 关闭一块面板（确认框归这里，closePane 自己不弹）── */
+  const confirmClosePane = useCallback(
+    (uid: string) => {
+      const s = useSessions.getState().sessionOf(uid)
+      if (!s) return
+      askConfirm({
+        title: 'CLOSE SESSION',
+        message: (
+          <>
+            关闭会话「<span className="confirm-target">{s.label}</span>」？
+            <span className="confirm-hint">
+              连接会断开，远端正在运行的进程可能受影响。
+            </span>
+          </>
+        ),
+        confirmLabel: '关闭面板',
+        danger: true,
+        onConfirm: () => closePane(uid),
+      })
+    },
+    [askConfirm, closePane],
+  )
+
   /* ── 切分：克隆当前会话，在它旁边切出一块新面板 ──── */
   /**
    * 以某块面板为基准切分。
@@ -696,12 +721,13 @@ export default function App() {
   const [menu, setMenu] = useState<{
     x: number
     y: number
-    sessionId: string
+    /** 面板对应会话的 uid —— 界面层的身份。 */
+    uid: string
   } | null>(null)
 
   const menuItems = useMemo<ContextMenuItem[]>(() => {
     if (!menu) return []
-    const s = sessions.find((x) => x.id === menu.sessionId)
+    const s = sessions.find((x) => x.uid === menu.uid)
     if (!s) return []
     return [
       {
@@ -732,24 +758,10 @@ export default function App() {
         label: '关闭面板',
         icon: 'x',
         danger: true,
-        onSelect: () =>
-          askConfirm({
-            title: 'CLOSE SESSION',
-            message: (
-              <>
-                关闭会话「<span className="confirm-target">{s.label}</span>」？
-                <span className="confirm-hint">
-                  连接会断开，远端正在运行的进程可能受影响。
-                </span>
-              </>
-            ),
-            confirmLabel: '关闭会话',
-            danger: true,
-            onConfirm: () => closePane(s.uid),
-          }),
+        onSelect: () => confirmClosePane(s.uid),
       },
     ]
-  }, [menu, sessions, handleSplit, patchSession, closePane, askConfirm])
+  }, [menu, sessions, handleSplit, patchSession, confirmClosePane])
 
   /* ── 关闭标签（一次确认，断掉整组）──────────────── */
   const handleCloseTab = useCallback(
@@ -936,6 +948,38 @@ export default function App() {
     return items
   }, [hostMenu, hosts, openHostSession, handleOpenInWindow, switchToHostSession, removeHost, askConfirm])
 
+  /* ── 全局快捷键 ─────────────────────────────────
+     切分 / 关面板 / 面板之间移焦。输入框里不响应。          */
+  useHotkeys(
+    useMemo(
+      () => ({
+        onSplit: (uid: string, axis: 'horizontal' | 'vertical') =>
+          void handleSplit(uid, axis),
+        onClose: (uid: string) => confirmClosePane(uid),
+      }),
+      [handleSplit, confirmClosePane],
+    ),
+  )
+
+  /* ── 面板级操作 ─────────────────────────────────
+     分屏树里的每一块面板都要用它们 —— 抽成一个稳定对象，
+     免得每次渲染都换引用，把整棵树都重渲染一遍。            */
+  const paneHandlers = useMemo<PaneHandlers>(
+    () => ({
+      onSplit: (uid, axis) => void handleSplit(uid, axis),
+      onClose: (uid) => confirmClosePane(uid),
+      onMenu: (uid, x, y) => setMenu({ uid, x, y }),
+      onRenameStart: (uid) => setRenamingTarget({ kind: 'pane', id: uid }),
+      onRenameEnd: (uid, label) => {
+        setRenamingTarget(null)
+        if (!label) return
+        renamePane(uid, label)
+      },
+      onReconnect: (sessionId) => void handleReconnect(sessionId),
+    }),
+    [handleSplit, confirmClosePane, handleReconnect, renamePane],
+  )
+
   const activeSession = sessions.find((s) => s.uid === activeUid)
 
   return (
@@ -997,7 +1041,7 @@ export default function App() {
           />
 
           <div className="stage">
-            {sessions.length === 0 ? (
+            {tabs.length === 0 ? (
               <EmptyState
                 hostCount={hosts.length}
                 onConnect={() => {
@@ -1006,27 +1050,15 @@ export default function App() {
                 }}
               />
             ) : (
-              sessions.map((s) => (
+              tabs.map((tab) => (
                 <div
-                  // key 用**稳定**的 uid —— 重连会换 session id，
-                  // 用 id 的话终端组件会被重建，断线前的屏幕内容全丢。
-                  key={s.uid}
-                  className={`stage-pane${s.uid === activeUid ? ' is-active' : ''}`}
-                  style={{ visibility: s.uid === activeUid ? 'visible' : 'hidden' }}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    setMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
-                  }}
+                  key={tab.id}
+                  className={`tab-stage${tab.id === activeTabId ? ' is-active' : ''}`}
+                  // visibility 而不是 display —— 前者保留布局尺寸，
+                  // 终端不会塌成 0×0，屏幕内容也保住。
+                  style={{ visibility: tab.id === activeTabId ? 'visible' : 'hidden' }}
                 >
-                  {/* 终端一直留在下面 —— 断了也不抹掉屏幕上的内容。 */}
-                  <TerminalView sessionId={s.id} active={s.uid === activeUid} cwd={s.cwd} />
-                  {s.status !== 'connected' && (
-                    <SessionOverlay
-                      session={s}
-                      onReconnect={() => void handleReconnect(s.id)}
-                      onClose={() => closePane(s.uid)}
-                    />
-                  )}
+                  <SplitStage tabId={tab.id} handlers={paneHandlers} />
                 </div>
               ))
             )}

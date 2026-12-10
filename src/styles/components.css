@@ -53,9 +53,159 @@
   overflow: hidden;
 }
 
-.stage-pane {
+/* 每个标签一块 —— 非激活的用 visibility 藏起来（尺寸还在，终端不塌）。 */
+.tab-stage {
   position: absolute;
   inset: 0;
+}
+
+/* ── 分屏 ─────────────────────────────────────
+   面板是**摊平**渲染的：每块面板都是同一个父节点下的兄弟，
+   key 用 uid —— 切分只改位置与大小，终端实例不会重建。      */
+
+.split-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.pane-slot {
+  position: absolute;
+  overflow: hidden;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 分隔线：压在两块面板的接缝上，热区 6px，视觉上只画 1px。 */
+.pane-divider {
+  position: absolute;
+  z-index: 4;
+  cursor: col-resize;
+  background: transparent;
+}
+.pane-divider[aria-orientation='horizontal'] {
+  cursor: row-resize;
+}
+.pane-divider::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--line);
+  transition: background 0.12s var(--ease);
+}
+.pane-divider[aria-orientation='vertical']::after {
+  width: 1px;
+}
+.pane-divider[aria-orientation='horizontal']::after {
+  height: 1px;
+}
+.pane-divider:hover::after,
+.pane-divider.is-dragging::after {
+  background: var(--red);
+}
+
+/* 面板标题栏 */
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  flex: 0 0 24px;
+  padding: 0 6px 0 10px;
+  background: var(--ink-800);
+  border-bottom: 1px solid var(--line-soft);
+  border-left: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--cream-2);
+  user-select: none;
+}
+.pane-head.is-active {
+  border-left-color: var(--red);
+  color: var(--cream);
+}
+
+.pane-head-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.pane-head-cwd {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--cream-3);
+}
+
+.pane-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s var(--ease);
+}
+.pane:hover .pane-head-actions,
+.pane-head.is-active .pane-head-actions {
+  opacity: 1;
+}
+
+.pane-head-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--cream-3);
+  cursor: pointer;
+}
+.pane-head-btn:hover {
+  color: var(--cream);
+}
+.pane-head-btn:last-child:hover {
+  color: var(--red);
+}
+
+.pane-head-rename {
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 1px 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-900);
+  color: var(--cream);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+/* 标签栏上的分屏徽标：一个标签里有几块面板。 */
+.tab-badge {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--cream-3);
 }
 
 /* ── 会话状态浮层 ───────────────────────────────
