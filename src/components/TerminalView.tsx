@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 
 import { events, sessionApi, sftpApi } from '../api/bridge'
 import { useDropZone } from '../hooks/useDropZone'
+import { createThrottle } from '../lib/resizeThrottle'
 import { useSettings } from '../store/settings'
 import { useSessions } from '../store/sessions'
 import { transfersFor, useTransfers } from '../store/transfers'
@@ -19,6 +20,9 @@ interface Props {
   /** 远端当前目录，用于拖拽上传的默认目标 */
   cwd?: string
 }
+
+/** 尺寸上报的节流窗口（毫秒）。 */
+const RESIZE_THROTTLE_MS = 80
 
 /** 与设计令牌一致的 xterm 主题。 */
 const THEME = {
@@ -136,21 +140,38 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       void sessionApi.write(sessionIdRef.current, data).catch(() => {})
     })
 
-    // 尺寸变化
-    const ro = new ResizeObserver(() => {
+    /**
+     * 尺寸上报走节流。
+     *
+     * 拖分隔线时尺寸每帧都在变，逐次上报会把远端 PTY 打爆
+     * （一次拖动能发几百个 `session_resize`）。
+     * 尾调用保证松手那一刻的最终尺寸一定送得到 ——
+     * 不然远端会停在倒数第二个尺寸上，终端内容对不齐。
+     */
+    const reportResize = createThrottle(() => {
       try {
-        fit.fit()
-        void sessionApi.resize(sessionIdRef.current, term.cols, term.rows)
+        void sessionApi.resize(sessionIdRef.current, term.cols, term.rows).catch(() => {})
         reportSize(term, sessionIdRef.current)
       } catch {
         /* ignore */
       }
+    }, RESIZE_THROTTLE_MS)
+
+    // 尺寸变化
+    const ro = new ResizeObserver(() => {
+      try {
+        fit.fit()
+      } catch {
+        /* ignore */
+      }
+      reportResize()
     })
     ro.observe(mount)
 
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      reportResize.cancel()
       dataSub.dispose()
       term.dispose()
       termRef.current = null
