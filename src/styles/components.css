@@ -118,6 +118,13 @@
 .pane-divider.is-dragging::after {
   background: var(--red);
 }
+/* 拖动中加粗 —— 让用户知道这条线正被拽着 */
+.pane-divider.is-dragging[aria-orientation='vertical']::after {
+  width: 2px;
+}
+.pane-divider.is-dragging[aria-orientation='horizontal']::after {
+  height: 2px;
+}
 
 /* 面板标题栏 */
 .pane-head {

@@ -23,6 +23,8 @@ interface Props {
   onRenameEnd: (label: string | null) => void
   /** 右键 → 面板菜单。 */
   onMenu: (x: number, y: number) => void
+  /** 点面板头 → 聚焦这块面板。 */
+  onFocus: () => void
 }
 
 /**
@@ -41,6 +43,7 @@ export default function PaneHeader({
   onRenameStart,
   onRenameEnd,
   onMenu,
+  onFocus,
 }: Props) {
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -59,6 +62,7 @@ export default function PaneHeader({
   return (
     <div
       className={`pane-head${active ? ' is-active' : ''}`}
+      onClick={onFocus}
       onContextMenu={(e) => {
         e.preventDefault()
         onMenu(e.clientX, e.clientY)

@@ -19,6 +19,13 @@ interface Props {
   active: boolean
   /** 远端当前目录，用于拖拽上传的默认目标 */
   cwd?: string
+  /**
+   * 终端获得焦点时通知外面。
+   *
+   * 点了这块面板的终端，就得让「当前会话」也跟着换 ——
+   * 否则字打进了 B，状态条、文件面板、快捷键却还作用在 A 上。
+   */
+  onFocus?: () => void
 }
 
 /** 尺寸上报的节流窗口（毫秒）。 */
@@ -49,7 +56,7 @@ const THEME = {
   brightWhite: '#ffffff',
 }
 
-export default function TerminalView({ sessionId, active, cwd }: Props) {
+export default function TerminalView({ sessionId, active, cwd, onFocus }: Props) {
   const mountRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -76,6 +83,13 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
    */
   const sessionIdRef = useRef(sessionId)
   sessionIdRef.current = sessionId
+
+  /**
+   * 焦点回调走 ref —— 监听器在挂载时注册，回调却可能换过，
+   * 直接闭包捕获会用到旧的。
+   */
+  const onFocusRef = useRef(onFocus)
+  onFocusRef.current = onFocus
 
   const patchSession = useSessions((s) => s.patch)
 
@@ -141,6 +155,15 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
     })
 
     /**
+     * 终端被点到 → 当前会话跟着换。
+     *
+     * xterm 5.5 没有 `onFocus` 事件，用 `focusin` 冒泡代替 ——
+     * 隐藏的输入框拿到焦点时会冒到容器上，点终端与程序化聚焦都算数。
+     */
+    const focusHandler = () => onFocusRef.current?.()
+    mount.addEventListener('focusin', focusHandler)
+
+    /**
      * 尺寸上报走节流。
      *
      * 拖分隔线时尺寸每帧都在变，逐次上报会把远端 PTY 打爆
@@ -173,6 +196,7 @@ export default function TerminalView({ sessionId, active, cwd }: Props) {
       ro.disconnect()
       reportResize.cancel()
       dataSub.dispose()
+      mount.removeEventListener('focusin', focusHandler)
       term.dispose()
       termRef.current = null
       fitRef.current = null

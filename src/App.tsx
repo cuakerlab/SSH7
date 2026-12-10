@@ -743,6 +743,18 @@ export default function App() {
         onSelect: () => void handleSplit(s.uid, 'horizontal'),
       },
       {
+        id: 'split-h',
+        label: '水平切分（左右）',
+        icon: 'split-h',
+        onSelect: () => void handleSplit(s.uid, 'horizontal'),
+      },
+      {
+        id: 'split-v',
+        label: '垂直切分（上下）',
+        icon: 'split-v',
+        onSelect: () => void handleSplit(s.uid, 'vertical'),
+      },
+      {
         id: 'disconnect',
         label: '断开连接',
         icon: 'refresh',
@@ -769,7 +781,7 @@ export default function App() {
       const store = useSessions.getState()
       const tab = store.tabs.find((t) => t.id === tabId)
       if (!tab) return
-      const uids = leaves(tab.root)
+      const uids = store.closeTab(tabId)
       if (uids.length === 0) return
       askConfirm({
         title: 'CLOSE TAB',
@@ -850,7 +862,7 @@ export default function App() {
         onSelect: () => handleCloseTab(tab.id),
       },
     ]
-  }, [tabMenu, tabs, handleCloneSession, handleSplit])
+  }, [tabMenu, tabs, handleCloneSession, handleSplit, handleCloseTab])
 
 
   /* ── 主机右键菜单 ───────────────────────────────── */
@@ -976,8 +988,10 @@ export default function App() {
         renamePane(uid, label)
       },
       onReconnect: (sessionId) => void handleReconnect(sessionId),
+      // 点了哪块面板，「当前会话」就跟到哪块去
+      onFocus: (uid) => focusPane(uid),
     }),
-    [handleSplit, confirmClosePane, handleReconnect, renamePane],
+    [handleSplit, confirmClosePane, handleReconnect, renamePane, focusPane],
   )
 
   const activeSession = sessions.find((s) => s.uid === activeUid)

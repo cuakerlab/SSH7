@@ -250,6 +250,25 @@ describe('useSessions.closeTab', () => {
   it('不存在的标签返回空数组', () => {
     expect(useSessions.getState().closeTab('nope')).toEqual([])
   })
+
+  it('关掉后台标签不抢走当前标签的焦点', () => {
+    const u1 = useSessions.getState().begin(base)
+    const u2 = useSessions.getState().begin({ ...base, id: 's2' })
+    const u3 = useSessions.getState().begin({ ...base, id: 's3' })
+    const t1 = useSessions.getState().openTab(u1, '一')
+    useSessions.getState().openTab(u2, '二')
+    const t3 = useSessions.getState().openTab(u3, '三')
+    useSessions.getState().activateTab(t1)
+
+    // 关掉中间那个标签（不是当前标签）
+    useSessions.getState().closePane(u2)
+
+    const { tabs, activeTabId, activeUid } = useSessions.getState()
+    expect(tabs.map((t) => t.id)).toEqual([t1, t3])
+    // 人还留在原来那个标签里 —— 不该被踢走
+    expect(activeTabId).toBe(t1)
+    expect(activeUid).toBe(u1)
+  })
 })
 
 describe('useSessions.moveTab', () => {

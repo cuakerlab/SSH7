@@ -18,6 +18,8 @@ interface Props {
   onRenameEnd: (label: string | null) => void
   onMenu: (x: number, y: number) => void
   onReconnect: () => void
+  /** 这块面板获得焦点（点了它的标题栏或终端）。 */
+  onFocus: () => void
 }
 
 /**
@@ -35,6 +37,7 @@ export default function Pane({
   onRenameEnd,
   onMenu,
   onReconnect,
+  onFocus,
 }: Props) {
   return (
     <div className={`pane${active ? ' is-active' : ''}`}>
@@ -48,9 +51,15 @@ export default function Pane({
         onRenameStart={onRenameStart}
         onRenameEnd={onRenameEnd}
         onMenu={onMenu}
+        onFocus={onFocus}
       />
       <div className="pane-body">
-        <TerminalView sessionId={session.id} active={active} cwd={session.cwd} />
+        <TerminalView
+          sessionId={session.id}
+          active={active}
+          cwd={session.cwd}
+          onFocus={onFocus}
+        />
         {session.status !== 'connected' && (
           <SessionOverlay
             session={session}

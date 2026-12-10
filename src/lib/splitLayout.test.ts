@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { dividerStyle, flattenTree, slotStyle } from './splitLayout'
-import { splitLeaf, type PaneNode } from './splitTree'
+import { dividerStyle, flattenTree, ratioFromPointer, slotStyle } from './splitLayout'
+import { MIN_RATIO, splitLeaf, type PaneNode } from './splitTree'
 
 const leaf = (uid: string): PaneNode => ({ kind: 'leaf', uid })
 
@@ -108,5 +108,31 @@ describe('slotStyle / dividerStyle', () => {
     expect(style.left).toBe('calc(50% - 3px)')
     expect(style.width).toBe('6px')
     expect(style.height).toBe('100%')
+  })
+})
+
+describe('ratioFromPointer', () => {
+  it('指针在起点 → 比例 0（被夹到下限）', () => {
+    expect(ratioFromPointer(0, 0, 400)).toBe(MIN_RATIO)
+  })
+
+  it('指针在中点 → 比例 0.5', () => {
+    expect(ratioFromPointer(200, 0, 400)).toBeCloseTo(0.5)
+  })
+
+  it('相对**分裂节点自己**的矩形算，不是相对整个舞台', () => {
+    // 舞台 1000 宽，内层分裂节点占 [400, 800]
+    // 指针在 600 → 相对内层矩形是 (600-400)/400 = 0.5
+    expect(ratioFromPointer(600, 400, 400)).toBeCloseTo(0.5)
+    // 若错拿整个舞台当参照，会算成 0.6 —— 比例在第一帧就跳了
+    expect(ratioFromPointer(600, 0, 1000)).toBeCloseTo(0.6)
+  })
+
+  it('超出范围时夹住', () => {
+    expect(ratioFromPointer(9999, 0, 400)).toBeCloseTo(1 - MIN_RATIO)
+  })
+
+  it('盒子没尺寸时给个中庸值，不至于炸掉', () => {
+    expect(ratioFromPointer(100, 0, 0)).toBe(0.5)
   })
 })

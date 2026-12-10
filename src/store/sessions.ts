@@ -319,12 +319,16 @@ export const useSessions = create<SessionsStore>((set, get) => ({
       }
 
       if (tab && !nextRoot) {
-        // 组空了 → 标签删掉，焦点落到相邻标签
+        // 组空了 → 标签删掉
         tabs.splice(tabIndex, 1)
+        const sessions = prev.sessions.filter((s) => s.uid !== uid)
+        // 只有关掉的**正是当前标签**，焦点才要重新找 ——
+        // 关掉一个后台标签不该把人从正在用的标签里踢走。
+        if (tab.id !== prev.activeTabId) return { tabs, sessions }
         const fallback = tabs[Math.min(tabIndex, tabs.length - 1)]
         return {
           tabs,
-          sessions: prev.sessions.filter((s) => s.uid !== uid),
+          sessions,
           activeTabId: fallback?.id ?? null,
           activeUid: fallback
             ? (fallback.focusUid ?? leaves(fallback.root)[0] ?? null)
@@ -345,6 +349,12 @@ export const useSessions = create<SessionsStore>((set, get) => ({
     set((prev) => {
       const tabIndex = prev.tabs.findIndex((t) => leaves(t.root).includes(uid))
       if (tabIndex < 0) return prev
+      const tab = prev.tabs[tabIndex]
+      // 已经是焦点了就别动 —— 点终端会触发 focusin，
+      // 每次都重建一遍 tabs 会白渲染一整棵分屏树。
+      if (prev.activeUid === uid && prev.activeTabId === tab.id && tab.focusUid === uid) {
+        return prev
+      }
       const tabs = [...prev.tabs]
       tabs[tabIndex] = { ...tabs[tabIndex], focusUid: uid }
       return { tabs, activeTabId: tabs[tabIndex].id, activeUid: uid }

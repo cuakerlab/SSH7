@@ -1,8 +1,14 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { lockDragCursor } from '../lib/drag'
-import { dividerStyle, flattenTree, slotStyle } from '../lib/splitLayout'
-import { clampRatio, type SplitAxis } from '../lib/splitTree'
+import {
+  dividerStyle,
+  flattenTree,
+  ratioFromPointer,
+  slotStyle,
+  type Box,
+} from '../lib/splitLayout'
+import { type SplitAxis } from '../lib/splitTree'
 import { useSessions } from '../store/sessions'
 import { useUi } from '../store/ui'
 
@@ -14,9 +20,6 @@ interface Props {
   handlers: PaneHandlers
 }
 
-/** 分隔线的拖拽热区宽度（px）。视觉上只画 1px 线。 */
-const DIVIDER_SIZE = 6
-
 /** 面板级操作 —— 由上层（App）提供。 */
 export interface PaneHandlers {
   onSplit: (uid: string, axis: SplitAxis) => void
@@ -26,6 +29,8 @@ export interface PaneHandlers {
   /** 改名结束：`label` 为 null 表示取消。 */
   onRenameEnd: (uid: string, label: string | null) => void
   onReconnect: (sessionId: string) => void
+  /** 这块面板获得焦点。 */
+  onFocus: (uid: string) => void
 }
 
 /**
@@ -68,6 +73,7 @@ export default function SplitStage({ tabId, handlers }: Props) {
               onRenameEnd={(label) => handlers.onRenameEnd(slot.uid, label)}
               onMenu={(x, y) => handlers.onMenu(slot.uid, x, y)}
               onReconnect={() => handlers.onReconnect(session.id)}
+              onFocus={() => handlers.onFocus(slot.uid)}
             />
           </div>
         )
@@ -79,6 +85,7 @@ export default function SplitStage({ tabId, handlers }: Props) {
           path={d.pathArr}
           tabId={tabId}
           style={dividerStyle(d)}
+          box={d.box}
         />
       ))}
     </div>
@@ -91,18 +98,27 @@ interface DividerProps {
   path: number[]
   tabId: string
   style: React.CSSProperties
+  /**
+   * 这个分裂节点自己的矩形（百分比，相对容器）。
+   *
+   * 拖拽的比例是相对**它**算的，不是相对整个舞台 ——
+   * 嵌套切分时用整个舞台当参照会让比例在第一帧就跳变。
+   */
+  box: Box
 }
 
 /**
  * 分隔线 —— 可拖拽调整两块面板的比例。
  *
- * 比例是相对「容器宽/高**减去分隔线自身**」算的：不扣这 6px，
- * 分隔线会跟指针差几个像素，拖久了会漂。
+ * 比例是相对**这个分裂节点自己的矩形**算的，不是相对整个舞台 ——
+ * 嵌套切分时用整个舞台当参照，比例会在第一帧就跳变。
  */
-function Divider({ axis, path, tabId, style }: DividerProps) {
+function Divider({ axis, path, tabId, style, box }: DividerProps) {
   const setRatio = useSessions((s) => s.setRatio)
   const [dragging, setDragging] = useState(false)
   const rafRef = useRef<number | null>(null)
+  /** 当前这次拖拽的收尾函数 —— 卸载时兜底调用。 */
+  const cleanupRef = useRef<(() => void) | null>(null)
 
   const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -110,26 +126,40 @@ function Divider({ axis, path, tabId, style }: DividerProps) {
       const container = e.currentTarget.parentElement
       if (!container) return
       const horizontal = axis === 'horizontal'
-      const rect = container.getBoundingClientRect()
-      const usable = (horizontal ? rect.width : rect.height) - DIVIDER_SIZE
+      const root = container.getBoundingClientRect()
+      // 这个分裂节点自己的矩形（换算成像素）
+      const left = root.left + (root.width * box.x) / 100
+      const top = root.top + (root.height * box.y) / 100
+      const width = (root.width * box.w) / 100
+      const height = (root.height * box.h) / 100
+      // 比例是相对**这个分裂节点**算的。
+      //
+      // 摊平布局里分隔线是**覆盖**在接缝上的、不占布局宽度，
+      // 所以这里不用扣分隔线那 6px —— 扣了反而会差 3px。
+      const usable = horizontal ? width : height
       if (usable <= 0) return
 
       setDragging(true)
       lockDragCursor(true)
+      // 抓手不对 —— 拖分隔线该是「变列宽」的箭头
+      document.body.style.cursor = horizontal ? 'col-resize' : 'row-resize'
 
       const onMove = (ev: PointerEvent) => {
         // 每帧最多写一次 —— 拖一次几十个事件，全写下去会拖垮渲染
         if (rafRef.current !== null) return
         rafRef.current = requestAnimationFrame(() => {
           rafRef.current = null
-          const pos = horizontal
-            ? ev.clientX - rect.left - DIVIDER_SIZE / 2
-            : ev.clientY - rect.top - DIVIDER_SIZE / 2
-          setRatio(tabId, path, clampRatio(pos / usable))
+          const pos = horizontal ? ev.clientX : ev.clientY
+          const origin = horizontal ? left : top
+          setRatio(tabId, path, ratioFromPointer(pos, origin, usable))
         })
       }
 
       const onUp = () => {
+        cleanup()
+      }
+
+      const cleanup = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         if (rafRef.current !== null) {
@@ -142,8 +172,19 @@ function Divider({ axis, path, tabId, style }: DividerProps) {
 
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
+      // 拖到一半面板被关掉 → 组件卸载，这里兜底解绑
+      cleanupRef.current = cleanup
     },
-    [axis, path, tabId, setRatio],
+    [axis, path, tabId, box, setRatio],
+  )
+
+  /* 卸载时兜底：拖到一半组件没了，监听器与光标都得收干净。 */
+  useEffect(
+    () => () => {
+      cleanupRef.current?.()
+      cleanupRef.current = null
+    },
+    [],
   )
 
   return (

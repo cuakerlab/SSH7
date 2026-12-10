@@ -9,7 +9,7 @@
  * 窗口怎么变都不用重算，CSS 自己跟着走。
  */
 
-import type { PaneNode, SplitAxis } from './splitTree'
+import { clampRatio, type PaneNode, type SplitAxis } from './splitTree'
 
 /** 一个矩形（百分比，0..100，相对于容器）。 */
 export interface Box {
@@ -86,7 +86,7 @@ function walk(
       [...path, 1],
     )
     dividers.push({
-      key: path.join(','),
+      key: path.length ? path.join(',') : 'root',
       axis: node.axis,
       cut,
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
@@ -105,7 +105,7 @@ function walk(
       [...path, 1],
     )
     dividers.push({
-      key: path.join(','),
+      key: path.length ? path.join(',') : 'root',
       axis: node.axis,
       cut,
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
@@ -152,4 +152,18 @@ export function dividerStyle(
     width: `${d.box.w}%`,
     height: `${dividerSize}px`,
   }
+}
+
+/**
+ * 拖拽分隔线：由指针位置算出新的比例。
+ *
+ * `origin` / `size` 是**这个分裂节点自己**的矩形（像素）——
+ * 相对整个舞台算的话，嵌套切分时比例会在第一帧就跳变。
+ *
+ * 摊平布局里分隔线是覆盖在接缝上的、不占布局宽度，
+ * 所以这里不扣分隔线那 6px —— 扣了反而会差 3px。
+ */
+export function ratioFromPointer(pointer: number, origin: number, size: number): number {
+  if (size <= 0) return 0.5
+  return clampRatio((pointer - origin) / size)
 }

@@ -12,22 +12,6 @@ export type SessionStatus =
   | 'disconnected'
   | 'failed'
 
-/** 连接状态的说法。 */
-export function statusText(status: SessionStatus): string {
-  switch (status) {
-    case 'connecting':
-      return '连接中'
-    case 'reconnecting':
-      return '重连中'
-    case 'connected':
-      return '已连接'
-    case 'disconnected':
-      return '已断开'
-    case 'failed':
-      return '连接失败'
-  }
-}
-
 /** 状态点的颜色类。 */
 export function statusDotClass(status: SessionStatus): string {
   switch (status) {
