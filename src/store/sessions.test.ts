@@ -179,6 +179,16 @@ describe('useSessions.closePane', () => {
       expect(useSessions.getState().sessionOf(leafUid)).toBeDefined()
     }
   })
+
+  it('会话不在任何标签里时也能收掉，焦点不会悬空', () => {
+    const uid = useSessions.getState().begin(base)
+    // 没开标签 —— 焦点直接指向它
+    useSessions.setState({ activeUid: uid })
+    useSessions.getState().closePane(uid)
+
+    expect(useSessions.getState().sessions).toHaveLength(0)
+    expect(useSessions.getState().activeUid).toBeNull()
+  })
 })
 
 describe('useSessions.closeTab', () => {

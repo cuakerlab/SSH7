@@ -319,7 +319,11 @@ export const useSessions = create<SessionsStore>((set, get) => ({
       }
 
       // 这个会话压根不在任何标签里（比如刚建还没来得及开标签就连失败了）
-      return { sessions: prev.sessions.filter((s) => s.uid !== uid) }
+      return {
+        sessions: prev.sessions.filter((s) => s.uid !== uid),
+        // 别让焦点指向一个已经不在的会话
+        activeUid: prev.activeUid === uid ? null : prev.activeUid,
+      }
     }),
 
   /** 聚焦某个面板 —— 同时置全局焦点与该标签记住的焦点。 */
