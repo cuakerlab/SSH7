@@ -22,7 +22,7 @@ interface Props {
 
 /** 面板级操作 —— 由上层（App）提供。 */
 export interface PaneHandlers {
-  onSplit: (uid: string, axis: SplitAxis) => void
+  onSplit: (uid: string, axis: SplitAxis, at?: { x: number; y: number }) => void
   onClose: (uid: string) => void
   onMenu: (uid: string, x: number, y: number) => void
   onRenameStart: (uid: string) => void
@@ -64,7 +64,7 @@ export default function SplitStage({ tabId, handlers }: Props) {
             <Pane
               session={session}
               active={activeUid === slot.uid}
-              onSplit={(axis) => handlers.onSplit(slot.uid, axis)}
+              onSplit={(axis, at) => handlers.onSplit(slot.uid, axis, at)}
               onClose={() => handlers.onClose(slot.uid)}
               renaming={
                 renamingTarget?.kind === 'pane' && renamingTarget.id === slot.uid

@@ -12,10 +12,12 @@ interface Props {
   active: boolean
   /** 正在改这块面板的名字。 */
   renaming: boolean
-  /** 水平切分（左右并排）。 */
-  onSplitH: () => void
-  /** 垂直切分（上下叠放）。 */
-  onSplitV: () => void
+  /**
+   * 请求切分 —— 带上按钮的位置，菜单就在那儿弹。
+   *
+   * `axis`：`horizontal` = 左右并排，`vertical` = 上下叠放。
+   */
+  onSplit: (axis: SplitAxis, at: { x: number; y: number }) => void
   onClose: () => void
   /** 双击会话名 → 改名。 */
   onRenameStart: () => void
@@ -37,8 +39,7 @@ export default function PaneHeader({
   session,
   active,
   renaming,
-  onSplitH,
-  onSplitV,
+  onSplit,
   onClose,
   onRenameStart,
   onRenameEnd,
@@ -104,7 +105,10 @@ export default function PaneHeader({
           className="pane-head-btn"
           title="水平切分（左右并排）"
           aria-label="水平切分"
-          onClick={onSplitH}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            onSplit('horizontal', { x: r.left, y: r.bottom + 4 })
+          }}
         >
           <Icon name="split-h" size={12} />
         </button>
@@ -112,7 +116,10 @@ export default function PaneHeader({
           className="pane-head-btn"
           title="垂直切分（上下叠放）"
           aria-label="垂直切分"
-          onClick={onSplitV}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            onSplit('vertical', { x: r.left, y: r.bottom + 4 })
+          }}
         >
           <Icon name="split-v" size={12} />
         </button>

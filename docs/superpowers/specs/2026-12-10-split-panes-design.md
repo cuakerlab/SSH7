@@ -281,7 +281,7 @@ App.tsx
 | 克隆为新面板 | 克隆当前会话，在**当前面板旁边**切出新面板（`splitPane`） | 当前面板 |
 | 断开连接 | 断连但保留面板（沿用现有语义） | 当前面板 |
 | 关闭面板 | 关闭这个面板（确认框） | 当前面板 |
-| 水平切分 / 垂直切分 | 以当前面板为基准切分 | 当前面板 |
+| 水平切分 / 垂直切分 | 以当前面板为基准切分，**接着弹选主机菜单** | 当前面板 |
 
 ### 5.5 标签栏
 
@@ -313,16 +313,33 @@ App.tsx
 
 触发：面板头按钮 / 面板右键菜单 / 标签右键菜单 / `⌘D` / `⌘⇧D`。
 
+**先问新面板连哪台机器** —— 切分不是「立刻切」，而是弹一个菜单：
+
+```
+切分菜单
+├─ 当前会话（克隆）        ← 同一台机器，第二条连接
+├────────────
+├─ 已保存的主机 × N        ← **可以连不同的机器** —— 同屏对比靠这个
+│   生产服务器   root@10.0.0.8:22
+│   跳板机       ops@10.0.0.9:2222
+└────────────
+└─ 新建连接…               ← 弹连接对话框，连上后落进**新面板**
+```
+
+选完之后才是真正的切分流程：
+
 ```
 1. 同步：生成新 uid U2
          begin(
            { id: 'pending-N', label, host, port, username, authType,
-             hostId: 源会话的 hostId, privateKeyPath: 源会话的 privateKeyPath },
+             hostId: 凭据来源的 hostId, privateKeyPath: 凭据来源的 privateKeyPath },
            { uid: U2 },
          )
          树上 splitLeaf(root, uid, axis, U2)     ← 面板立刻出现
          focusPane(U2)                            ← 置 activeUid + 该标签的 focusUid
-2. 异步：sessionApi.clone(源会话的 sessionId)    ← Rust 侧复用凭据开第二条连接
+2. 异步：clone → sessionApi.clone(源会话的 sessionId)   ← Rust 侧复用凭据开第二条连接
+         host  → sessionApi.connect({...hostId})          ← 密码从凭据库里取
+         connect → sessionApi.connect(request)            ← 刚填好的连接
 3. 成功：replace('pending-N', {
              id: info.sessionId,          // ← 注意：SessionInfo 里叫 sessionId，
              label: info.label,           //    SessionState 里叫 id，要手工搬

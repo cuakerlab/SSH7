@@ -11,7 +11,7 @@ interface Props {
   active: boolean
   /** 正在改这块面板的名字。 */
   renaming: boolean
-  onSplit: (axis: SplitAxis) => void
+  onSplit: (axis: SplitAxis, at: { x: number; y: number }) => void
   onClose: () => void
   onRenameStart: () => void
   /** 改名结束：`label` 为 null 表示取消。 */
@@ -45,8 +45,7 @@ export default function Pane({
         session={session}
         active={active}
         renaming={renaming}
-        onSplitH={() => onSplit('horizontal')}
-        onSplitV={() => onSplit('vertical')}
+        onSplit={onSplit}
         onClose={onClose}
         onRenameStart={onRenameStart}
         onRenameEnd={onRenameEnd}

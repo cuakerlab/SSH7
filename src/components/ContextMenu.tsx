@@ -7,7 +7,12 @@ export interface ContextMenuItem {
   label: string
   icon?: IconName
   danger?: boolean
-  onSelect: () => void
+  /** 分隔线不用这个。 */
+  onSelect?: () => void
+  /** 次要说明（灰字，跟在标题右边）—— 主机列表里显示「user@host:port」用。 */
+  hint?: string
+  /** 分隔线 —— 不用来分组，把一长串菜单切成几段。 */
+  separator?: boolean
 }
 
 interface Props {
@@ -69,20 +74,25 @@ export default function ContextMenu({ x, y, items, onClose }: Props) {
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item) => (
-        <button
-          key={item.id}
-          role="menuitem"
-          className={`context-menu-item${item.danger ? ' is-danger' : ''}`}
-          onClick={() => {
-            item.onSelect()
-            onClose()
-          }}
-        >
-          {item.icon && <Icon name={item.icon} size={12} />}
-          <span>{item.label}</span>
-        </button>
-      ))}
+      {items.map((item) =>
+        item.separator ? (
+          <div key={item.id} className="context-menu-sep" role="separator" />
+        ) : (
+          <button
+            key={item.id}
+            role="menuitem"
+            className={`context-menu-item${item.danger ? ' is-danger' : ''}`}
+            onClick={() => {
+              item.onSelect?.()
+              onClose()
+            }}
+          >
+            {item.icon && <Icon name={item.icon} size={12} />}
+            <span className="context-menu-label">{item.label}</span>
+            {item.hint && <span className="context-menu-hint">{item.hint}</span>}
+          </button>
+        ),
+      )}
     </div>
   )
 }

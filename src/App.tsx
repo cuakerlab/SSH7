@@ -658,43 +658,93 @@ export default function App() {
     [askConfirm, closePane],
   )
 
-  /* ── 切分：克隆当前会话，在它旁边切出一块新面板 ──── */
+  /* ── 切分：在某块面板旁边切出一块新面板 ──────────── */
   /**
-   * 以某块面板为基准切分。
+   * 新面板连到哪台机器。
    *
-   * 新面板跑的是**一条新的 SSH 连接**（凭据在 Rust 侧复用，前端不碰明文）。
-   * 先摆出占位面板（用户马上看到东西），再异步去连。
+   * - `clone` —— 当前会话的克隆（同一台机器、第二条连接）；
+   * - `host` —— 已保存的**另一台**机器；
+   * - `connect` —— 刚填好的新连接。
+   *
+   * 同屏对比两台机器，靠的就是后两种。
    */
-  const handleSplit = useCallback(
-    async (uid: string, axis: 'horizontal' | 'vertical') => {
+  type PaneSource =
+    | { kind: 'clone'; sessionId: string }
+    | { kind: 'host'; host: SavedHost }
+    | { kind: 'connect'; request: ConnectRequest }
+
+  /**
+   * 以某块面板为基准切分，新面板连到 `source` 指的那台机器。
+   *
+   * 新面板跑的是**一条新的 SSH 连接**。先摆出占位面板（用户马上看到东西），
+   * 再异步去连 —— 连不上就把面板收掉，不留死叶子。
+   */
+  const openPane = useCallback(
+    async (uid: string, axis: 'horizontal' | 'vertical', source: PaneSource) => {
       const store = useSessions.getState()
-      const src = store.sessionOf(uid)
-      if (!src) return
+      const target = store.sessionOf(uid)
+      if (!target) return
+
+      /** 占位会话长什么样 —— 新面板的头部在连上之前就要显示这些。 */
+      const placeholder =
+        source.kind === 'clone'
+          ? {
+              label: `${target.label} · 副本`,
+              host: target.host,
+              port: target.port,
+              username: target.username,
+              authType: target.authType,
+              hostId: target.hostId,
+              privateKeyPath: target.privateKeyPath,
+            }
+          : source.kind === 'host'
+            ? {
+                label: source.host.label,
+                host: source.host.host,
+                port: source.host.port,
+                username: source.host.username,
+                authType: source.host.authType,
+                hostId: source.host.id,
+                privateKeyPath: source.host.privateKeyPath,
+              }
+            : {
+                label:
+                  source.request.label ||
+                  `${source.request.username}@${source.request.host}`,
+                host: source.request.host,
+                port: source.request.port ?? 22,
+                username: source.request.username,
+                authType: source.request.authType,
+                hostId: source.request.hostId,
+                privateKeyPath: source.request.privateKeyPath,
+              }
 
       const newUid = `split-${crypto.randomUUID()}`
       const pendingId = `pending-${++pendingSeq}`
 
-      // 先摆出面板 —— 克隆要小半秒，用户不能看着界面没反应。
-      store.begin(
-        {
-          id: pendingId,
-          label: `${src.label} · 副本`,
-          host: src.host,
-          port: src.port,
-          username: src.username,
-          authType: src.authType,
-          // 凭据字段必须带上 —— `SessionInfo` 里没有它们，
-          // 少了 `hostId` / `privateKeyPath`，克隆出来的面板断线后就再也重连不了。
-          hostId: src.hostId,
-          privateKeyPath: src.privateKeyPath,
-        },
-        { uid: newUid },
-      )
+      // 先摆出面板 —— 建连要小半秒，用户不能看着界面没反应。
+      store.begin({ id: pendingId, ...placeholder }, { uid: newUid })
       store.splitPane(uid, axis, newUid)
       store.focusPane(newUid)
 
       try {
-        const info = await sessionApi.clone(src.id, src.label)
+        const info =
+          source.kind === 'clone'
+            ? await sessionApi.clone(target.id, target.label)
+            : await sessionApi.connect(
+                source.kind === 'host'
+                  ? {
+                      label: source.host.label,
+                      host: source.host.host,
+                      port: source.host.port,
+                      username: source.host.username,
+                      authType: source.host.authType,
+                      hostId: source.host.id,
+                      privateKeyPath: source.host.privateKeyPath,
+                      save: false,
+                    }
+                  : source.request,
+              )
         // `replace` 是整体替换 —— 逐字段搬，别展开 info
         useSessions.getState().replace(pendingId, {
           id: info.sessionId,
@@ -705,8 +755,10 @@ export default function App() {
           authType: info.authType,
           status: 'connected',
           handshakeMs: info.handshakeMs,
-          hostId: src.hostId,
-          privateKeyPath: src.privateKeyPath,
+          // 凭据字段要补回来 —— `SessionInfo` 里没有它们，
+          // 少了 `hostId` / `privateKeyPath`，新面板断线后就再也重连不了。
+          hostId: placeholder.hostId,
+          privateKeyPath: placeholder.privateKeyPath,
         })
       } catch (e) {
         // 失败也要走 closePane —— 直接删会话会在树上留一个死叶子
@@ -716,6 +768,110 @@ export default function App() {
     },
     [reportError],
   )
+
+  /* ── 切分菜单：选新面板连哪台机器 ───────────────── */
+  const [splitMenu, setSplitMenu] = useState<{
+    x: number
+    y: number
+    /** 以哪块面板为基准切。 */
+    uid: string
+    axis: 'horizontal' | 'vertical'
+  } | null>(null)
+
+  /**
+   * 打开切分菜单。
+   *
+   * 位置默认落在面板标题栏的切分按钮上 —— 快捷键触发的��，
+   * 就落在那块面板标题栏的右边。
+   */
+  const openSplitMenu = useCallback(
+    (uid: string, axis: 'horizontal' | 'vertical', at?: { x: number; y: number }) => {
+      let pos = at
+      if (!pos) {
+        const btn = document.querySelector(
+          `.tab-stage.is-active .pane-slot[data-uid="${uid}"] .pane-head-btn`,
+        )
+        const rect = btn?.getBoundingClientRect()
+        pos = rect
+          ? { x: rect.left, y: rect.bottom + 4 }
+          : { x: 120, y: 120 }
+      }
+      setSplitMenu({ x: pos.x, y: pos.y, uid, axis })
+    },
+    [],
+  )
+
+  /**
+   * 切分菜单的条目。
+   *
+   * 新面板连哪台机器由这里定 —— **这才是同屏对比的关键**：
+   * 左边是生产、右边是测试，两块面板各连各的。
+   */
+  const splitMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!splitMenu) return []
+    const target = sessions.find((x) => x.uid === splitMenu.uid)
+    const items: ContextMenuItem[] = []
+
+    if (target) {
+      items.push({
+        id: 'clone',
+        label: '当前会话（克隆）',
+        icon: 'plus',
+        hint: target.label,
+        onSelect: () =>
+          void openPane(splitMenu.uid, splitMenu.axis, {
+            kind: 'clone',
+            sessionId: target.id,
+          }),
+      })
+    }
+
+    if (items.length > 0) items.push({ id: 'sep-clone', label: '', separator: true })
+
+    // 已保存的主机 —— 当前这块面板连的那条配置不重复列
+    // （按「连接配置」比，不是按地址比：同一台机器换个端口/用户名就是另一条配置）
+    const sameConfig = (h: SavedHost) =>
+      !target
+        ? false
+        : (!!target.hostId && h.id === target.hostId) ||
+          (h.host === target.host &&
+            h.port === target.port &&
+            h.username === target.username)
+    const others = hosts.filter((h) => !sameConfig(h))
+    if (others.length > 0) {
+      for (const h of others) {
+        items.push({
+          id: `host-${h.id}`,
+          label: h.label,
+          icon: 'server',
+          hint: `${h.username}@${h.host}:${h.port}`,
+          onSelect: () =>
+            void openPane(splitMenu.uid, splitMenu.axis, { kind: 'host', host: h }),
+        })
+      }
+      items.push({ id: 'sep-hosts', label: '', separator: true })
+    }
+
+    items.push({
+      id: 'new',
+      label: '新建连接…',
+      icon: 'terminal',
+      onSelect: () => {
+        // 这条连接要落在**新面板**里，不是新标签
+        setPendingPane({ uid: splitMenu.uid, axis: splitMenu.axis })
+        setEditingHost(null)
+        setNewConnGroup(null)
+        setDialogOpen(true)
+      },
+    })
+    return items
+  }, [splitMenu, sessions, hosts, openPane])
+
+  /** 「切分并新建连接」：等连接对话框的结果，结果要放进新面板而不是新标签。 */
+  const [pendingPane, setPendingPane] = useState<{
+    uid: string
+    axis: 'horizontal' | 'vertical'
+  } | null>(null)
 
   /* ── 面板右键菜单 ─────────────────────────────── */
   const [menu, setMenu] = useState<{
@@ -740,19 +896,20 @@ export default function App() {
         id: 'clone',
         label: '克隆为新面板',
         icon: 'plus',
-        onSelect: () => void handleSplit(s.uid, 'horizontal'),
+        onSelect: () =>
+          void openPane(s.uid, 'horizontal', { kind: 'clone', sessionId: s.id }),
       },
       {
         id: 'split-h',
-        label: '水平切分（左右）',
+        label: '水平切分（左右）…',
         icon: 'split-h',
-        onSelect: () => void handleSplit(s.uid, 'horizontal'),
+        onSelect: () => openSplitMenu(s.uid, 'horizontal'),
       },
       {
         id: 'split-v',
-        label: '垂直切分（上下）',
+        label: '垂直切分（上下）…',
         icon: 'split-v',
-        onSelect: () => void handleSplit(s.uid, 'vertical'),
+        onSelect: () => openSplitMenu(s.uid, 'vertical'),
       },
       {
         id: 'disconnect',
@@ -773,7 +930,7 @@ export default function App() {
         onSelect: () => confirmClosePane(s.uid),
       },
     ]
-  }, [menu, sessions, handleSplit, patchSession, confirmClosePane])
+  }, [menu, sessions, openSplitMenu, patchSession, confirmClosePane])
 
   /* ── 关闭标签（一次确认，断掉整组）──────────────── */
   const handleCloseTab = useCallback(
@@ -840,18 +997,18 @@ export default function App() {
       },
       {
         id: 'split-h',
-        label: '水平切分（左右）',
+        label: '水平切分（左右）…',
         icon: 'split-h',
         onSelect: () => {
-          if (focusUid) void handleSplit(focusUid, 'horizontal')
+          if (focusUid) openSplitMenu(focusUid, 'horizontal')
         },
       },
       {
         id: 'split-v',
-        label: '垂直切分（上下）',
+        label: '垂直切分（上下）…',
         icon: 'split-v',
         onSelect: () => {
-          if (focusUid) void handleSplit(focusUid, 'vertical')
+          if (focusUid) openSplitMenu(focusUid, 'vertical')
         },
       },
       {
@@ -862,7 +1019,7 @@ export default function App() {
         onSelect: () => handleCloseTab(tab.id),
       },
     ]
-  }, [tabMenu, tabs, handleCloneSession, handleSplit, handleCloseTab])
+  }, [tabMenu, tabs, handleCloneSession, openSplitMenu, handleCloseTab])
 
 
   /* ── 主机右键菜单 ───────────────────────────────── */
@@ -966,10 +1123,10 @@ export default function App() {
     useMemo(
       () => ({
         onSplit: (uid: string, axis: 'horizontal' | 'vertical') =>
-          void handleSplit(uid, axis),
+          openSplitMenu(uid, axis),
         onClose: (uid: string) => confirmClosePane(uid),
       }),
-      [handleSplit, confirmClosePane],
+      [openSplitMenu, confirmClosePane],
     ),
   )
 
@@ -978,7 +1135,8 @@ export default function App() {
      免得每次渲染都换引用，把整棵树都重渲染一遍。            */
   const paneHandlers = useMemo<PaneHandlers>(
     () => ({
-      onSplit: (uid, axis) => void handleSplit(uid, axis),
+      // 切分不是「立刻切」—— 先问新面板连哪台机器
+      onSplit: (uid, axis, at) => openSplitMenu(uid, axis, at),
       onClose: (uid) => confirmClosePane(uid),
       onMenu: (uid, x, y) => setMenu({ uid, x, y }),
       onRenameStart: (uid) => setRenamingTarget({ kind: 'pane', id: uid }),
@@ -991,7 +1149,7 @@ export default function App() {
       // 点了哪块面板，「当前会话」就跟到哪块去
       onFocus: (uid) => focusPane(uid),
     }),
-    [handleSplit, confirmClosePane, handleReconnect, renamePane, focusPane],
+    [openSplitMenu, confirmClosePane, handleReconnect, renamePane, focusPane],
   )
 
   const activeSession = sessions.find((s) => s.uid === activeUid)
@@ -1099,13 +1257,32 @@ export default function App() {
           key={editingHost?.id ?? `new-${newConnGroup ?? ''}`}
           editHost={editingHost}
           initialGroup={newConnGroup ?? undefined}
-          onSubmit={handleConnect}
+          onSubmit={async (req) => {
+            // 「切分并新建连接」：连上的会话要放进**那块新面板**，不是新标签
+            if (pendingPane) {
+              const { uid, axis } = pendingPane
+              setPendingPane(null)
+              setDialogOpen(false)
+              await openPane(uid, axis, { kind: 'connect', request: req })
+              return
+            }
+            await handleConnect(req)
+          }}
           onSaveOnly={handleSaveOnly}
           onClose={() => {
             setDialogOpen(false)
             setEditingHost(null)
             setNewConnGroup(null)
           }}
+        />
+      )}
+
+      {splitMenu && splitMenuItems.length > 0 && (
+        <ContextMenu
+          x={splitMenu.x}
+          y={splitMenu.y}
+          items={splitMenuItems}
+          onClose={() => setSplitMenu(null)}
         />
       )}
 
